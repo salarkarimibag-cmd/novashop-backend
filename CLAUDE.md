@@ -19,23 +19,40 @@ npm start            # node src/server.js
 npm run seed         # wipe + reseed products from src/data/products.js
 npm run products     # dump products to stdout (dev helper)
                      # flags: -- --limit=5 --discounted --featured
+
+npm run fix:address-defaults   # one-off repair: users left with no default address
+                               # flags: -- --dry-run
+npm run fix:cart-totals        # one-off migration: drop the stored totalPrice field
+                               # flags: -- --dry-run
 ```
 
 There is no test runner, linter, or formatter configured. Any new dev-helper script belongs in `src/scripts/` with an `npm run` entry, starts with `import "dotenv/config"`, and connects through `src/config/db.js` — never with a hardcoded connection string, and never named `test-*.js` at the repo root (a future test runner would pick those up).
 
 `npm run seed` calls `Product.deleteMany()` before inserting, so it destroys all existing product documents.
 
-Requires a running MongoDB and a `.env` file (see `.env.example`): `PORT`, `MONGODB_URI`, `JWT_SECRET`, `JWT_EXPIRES_IN`, `CORS_ORIGIN` (comma-separated; empty means allow any origin, dev only).
+Requires a running MongoDB and a `.env` file (see `.env.example`): `PORT`, `MONGODB_URI`, `JWT_SECRET`, `JWT_EXPIRES_IN`, `CORS_ORIGIN` (comma-separated; empty means allow any origin, dev only), `TRUST_PROXY` (count of proxy hops; empty/0 means the app is directly exposed).
 
 ## Architecture
 
 Express 5 + Mongoose, ESM only (`"type": "module"` — every relative import needs the `.js` extension).
 
-`src/server.js` connects Mongo via `src/config/db.js`, then listens. `src/app.js` holds all middleware, route mounting, and the global error handler. `server.js` and `src/scripts/seedProducts.js` both start with `import "dotenv/config"` as their **first** import — ESM evaluates imports in source order, so this guarantees `.env` is loaded before any other module body runs, which is what makes top-level `process.env` reads in `app.js` safe.
+`src/server.js` imports `src/config/env.js` (right after `dotenv/config`, before `app.js`), then connects Mongo via `src/config/db.js`, then listens. `env.js` exits with a readable message if `MONGODB_URI` or `JWT_SECRET` is missing, and warns on a `JWT_SECRET` under 32 chars — without it a missing secret lets the server boot healthy and only fails inside `jwt.sign` on the first register/login, where `errorHandler` flattens it into a generic 500. It is intentionally **not** imported by `src/scripts/*`, which need only `MONGODB_URI`. `src/app.js` holds all middleware, route mounting, and the global error handler. `server.js` and `src/scripts/seedProducts.js` both start with `import "dotenv/config"` as their **first** import — ESM evaluates imports in source order, so this guarantees `.env` is loaded before any other module body runs, which is what makes top-level `process.env` reads in `app.js` safe.
+
+### Indexes and shutdown
+
+Indexes are declared next to each schema (`schema.index(...)`) and built by Mongoose on connect. `Order` has `{ user: 1, createdAt: -1 }` (its only query filters by user and sorts by date, so one compound index covers both). `Address` has `{ user: 1 }` only — the `{ isDefault: -1, createdAt: -1 }` sort is left to an in-memory sort because a user has a handful of addresses. `Product` has `{ createdAt: -1 }`, `{ brand: 1 }`, `{ category: 1 }`, `{ isFeatured: 1, createdAt: -1 }`, `{ price: 1 }`, `{ rating: -1 }` — it is read-heavy (only the seed script writes), and without the sort indexes a large catalog fails outright with "Sort exceeded memory limit". There is deliberately **no** index on `discountPrice`: the query is `{ $ne: null }` and MongoDB cannot use an index effectively for a negation. `Cart.user`, `User.phone`, and `Product.slug` are indexed as a side effect of `unique: true`.
+
+`server.js` registers `SIGTERM`/`SIGINT` (stop accepting connections, drain in-flight requests, close Mongoose, exit 0, with a 10s `unref`'d force-exit timer) and `unhandledRejection` (same drain, exit 1). `uncaughtException` skips the drain and exits immediately — after one, process state can no longer be trusted, so continuing risks writing corrupt data; restarting is the process manager's job.
 
 ### Layering
 
-Every module follows `routes → controllers → services → repositories → models`, with Yup schemas in `src/validations/`. Responsibilities:
+Every module follows `routes → controllers → services → repositories → models`, with Yup schemas in `src/validations/`.
+
+**Module style, no exceptions:** every controller, service, and repository is plain `const` arrow functions plus a single `export default { ... }` at the bottom, imported as one namespace (`import cartService from ...` → `cartService.addToCart(...)`). No `class` — none of them hold state, so a class is a namespace with a `this` hazard attached: pass a method somewhere as a callback and `this` is gone. No top-level `export const` either, so call sites always name their layer. Note `remove`, not `delete` — `const delete = ...` is a syntax error.
+
+`src/utils/` and `src/validations/` keep named exports: they are bags of independent helpers, not one cohesive object. Middlewares default-export their single function, except `error.middleware.js` and `rateLimit.middleware.js`, which export two peers each by name.
+
+Responsibilities:
 
 - **Controllers** read `req`, call one service method, and shape the HTTP response. No Mongoose, no business rules, no `res.status(4xx/5xx)`.
 - **Services** own business rules and normalize/validate untrusted input into domain options. They speak domain language, not Mongo query syntax.
@@ -49,7 +66,7 @@ Every module follows `routes → controllers → services → repositories → m
 
 Use `objectId()` from `src/validations/common.validation.js` for any id field so bad ids fail as a 400 with a Persian message instead of surfacing as a Mongoose `CastError`.
 
-`POST /api/orders` and `POST /api/checkout` share `orderSchema` — they build the same order, so they must not drift apart.
+`POST /api/orders` and `POST /api/checkout` share `orderSchema` — they build the same order, so they must not drift apart. `checkout.routes.js` routes straight to `order.controller.js`'s `createOrder`, so this is now structural rather than a convention to remember.
 
 ### Error handling
 
@@ -61,33 +78,94 @@ Response shapes are still inconsistent: most modules return `{ success, message,
 
 ### Auth
 
-`src/services/jwt.service.js` signs a payload of `{ id, role }` only. `authMiddleware` (Bearer token) sets `req.user` to that decoded payload, so **the user id is `req.user.id`, never `req.user._id`**. Most controllers use `req.user.id`; `checkout.controller.js` defensively falls back across `_id || id || userId`.
+`src/services/jwt.service.js` signs a payload of `{ id, role }` only. `authMiddleware` verifies the Bearer token, then **re-reads the user from the database** via `getAuthenticatedUser()` and sets `req.user = { id, role }` from that row — same shape as the token payload, but current. So **the user id is `req.user.id`, never `req.user._id`**, and every controller reads `req.user.id`.
+
+The per-request lookup is deliberate. A token is a fixed snapshot valid for 7 days, so a token-only check means deactivating a user (or demoting an admin) does nothing until it expires — `isActive` would be a field that looks like a kill switch but isn't one. The cost is one indexed `findById` per authenticated request; the alternative (short-lived access tokens plus a refresh endpoint) is the real fix if that ever becomes a bottleneck. `getAuthenticatedUser` throws 401 when the user row is gone and 403 when `isActive` is false.
+
+`loginUser` checks `isActive` **after** verifying the password, not before — checking first would tell an attacker that a phone number has an account without knowing its password.
+
+Verifying the token and loading the user sit in **separate `try` blocks**: one `try` around both would report a database outage as "invalid token".
 
 Route-level protection: `/api/auth` and `/api/products` are public; addresses, cart, orders, and checkout apply `router.use(authMiddleware)` (or per-route for checkout). There is no admin/role guard anywhere despite `role` existing on the User model — product write endpoints are simply not exposed.
 
 ### Cart / order / checkout flow
 
-`Cart` is one document per user with embedded `items` (`product`, `quantity`, and `price` snapshotted at add-time as `discountPrice || price`). `cartRepository.findByUser` always populates `items.product`, so cart items may be either an ObjectId or a populated doc — `cart.service.js` normalizes via its local `getProductId()` helper. Cart writes go through `cartRepository.save(cart)` after mutating the doc in memory.
+`Cart` is one document per user with embedded `items` (`product`, `quantity`, `price`). `cartRepository.findByUser` always populates `items.product`, so cart items may be either an ObjectId or a populated doc — `cart.service.js` normalizes via its local `getProductId()` helper.
 
-`orderService.create()` is where the money math lives: it re-reads prices from the populated products (ignoring the cart's snapshot price), applies `shippingCost = subtotal >= 5,000,000 ? 0 : 150,000`, hardcodes `discount = 0`, snapshots title/image/price into `order.items`, reserves stock, creates the order, then empties the cart. `checkout.service.js` is a thin pre-check (non-empty cart, address exists and belongs to the user) that delegates to `orderService.create()` — so `POST /api/checkout` and `POST /api/orders` create the same order, the latter without the ownership pre-check (the service re-checks via `findByIdAndUser`).
+**`totalPrice` is a virtual, not a stored field** (as is `itemsCount`), so it cannot drift from `items` and needs no updating. It was stored once, which forced every quantity change into a read-modify-write just to recompute it. Because `toJSON` has `virtuals: true`, the API shape is unchanged. Documents written before this carried a stored `totalPrice`; it sits outside the schema, so Mongoose ignores it and the virtual wins either way. `npm run fix:cart-totals` `$unset`s it, refusing to run if any stored value disagrees with what `items` computes — a mismatch would mean the field held information that dropping it would lose.
 
-**Stock is decremented at order time**, not at add-to-cart time. `productRepository.decreaseStock` does a conditional atomic update (`{ _id, stock: { $gte: qty } }` + `$inc: -qty`) and returns `null` when there isn't enough stock — the `stock >= qty` check lives inside the query, so there is no check-then-write race. `orderService.reserveStock()` reserves every item in parallel and, if any fails, calls `releaseStock()` to hand back the ones that succeeded, then throws a 400. Local MongoDB runs standalone (no replica set), so **multi-document transactions are not available** — this compensation pattern is the substitute. Anything that cancels an order in the future must call `releaseStock()` itself.
+**Quantity changes never read-modify-write.** Each goes through one atomic `findOneAndUpdate` in `cart.repository.js` — `incrementItemQuantity`, `decrementItemQuantity`, `pushItem`, `pullItem` — because the old pattern (load the cart, mutate in memory, `save()`) let concurrent requests overwrite each other's increments; ten parallel "add one" calls landed on a quantity of 3. The limits ride inside the query, not in JavaScript before it: increment matches only while `quantity <= stock - amount`, decrement only while `quantity > 1`, and `pushItem` only when `items.product` does not already contain the product. Each returns `null` when its condition fails; the service then calls `explainItemFailure()` to turn that `null` into the right 404 or 400. `pullItem` filters on `"items.product"` too, so removing something the cart does not contain is a 404 like `increase`/`decrease`, not a 200 that changed nothing — across this codebase, acting on a resource that isn't there is always a 404. Its filter runs against the stored ObjectId rather than the populated result, so an item whose product was deleted is still removable by id.
+
+`addItemAtomically()` orders its four attempts by how common they are, so the usual path costs one cart query: increment → push → `ensureExists` + push → increment again. `ensureExists` (the upsert that creates the cart row, without `populate` since its return value is discarded) sits at step 3 rather than up front precisely so that adding to a cart that already exists never pays for it. Step 4 covers a rival request that inserted the same product between steps 1 and 2; `null` after all four means the stock ceiling was hit.
+
+Note the `$elemMatch` in the increment/decrement filters. Writing `{ "items.product": id, "items.quantity": {...} }` instead would let the two conditions be satisfied by *different* array elements; `$elemMatch` pins them to one element, and that element is what the positional `$` then updates.
+
+`healCart` still runs on whatever document these operations return, and `cartRepository.save(cart)` remains the write path for the repairs it makes.
+
+`getCartCount` and `explainItemFailure` are the two reads that skip `loadCart` (and therefore `healCart`). Both go through `findRawItems` — `select("items.product items.quantity").lean()`, no populate — for different reasons: `GET /api/cart/count` fires on every page load for the header badge and summing quantities needs neither the product documents nor a repair pass; `explainItemFailure` needs to check whether a given `productId` is still in the cart using the *raw* stored ObjectId, because a populated `item.product` would be `null` for a deleted product and could never match any `productId` (see below). The trade-off for `getCartCount` is that an item whose product was deleted still counts until the cart itself is read and healed.
+
+**`cart.service.js` reads the cart only through `loadCart(userId)` for read-only paths, or through `cartRepository`'s atomic methods (`incrementItemQuantity`, `pushItem`, `ensureExists`, `decrementItemQuantity`, `pullItem`) for paths that write — never `cartRepository.findByUser` directly.** Every success path calls `healCart()` before returning to the caller (`loadCart` does it internally; the write paths call it explicitly once their atomic operation succeeds) — a self-healing step that repairs two things, then saves *only if* something actually changed:
+
+- `pruneMissingProducts()` drops items whose product no longer exists. `populate` leaves those as `product: null`, so a plain truthiness filter (`item.product`) finds them; they can never be removed through the normal delete path (which matches on the raw stored id, not the populated one) and would block checkout forever.
+- `refreshPrices()` re-reads each `item.price` from the live populated product. Without it the stored price is a snapshot from add-time that goes stale, so the cart total and the invoice disagree after any price change.
+
+Both helpers return a "did anything change?" boolean and are **called into variables before the `if`** — writing `if (prune(cart) || refresh(cart))` would short-circuit and skip the reprice whenever pruning happened.
+
+`explainItemFailure` deliberately does **not** use `loadCart`: `loadCart`'s `healCart()` step would prune the very item the caller is asking about if that item's product was deleted, and then the search for it would fail regardless — turning a diagnostic read into a write, and reporting the wrong reason for the failure (e.g. "product not in cart" instead of "quantity can't go below 1"). Reading through `findRawItems` instead keeps the check read-only and correct even for an item whose product is gone.
+
+**`GET /api/cart` never writes.** A user who has not added anything yet has no `Cart` document; `getCart` returns `cartRepository.buildEmpty(userId)` — an unsaved Mongoose doc, so the JSON (including the `itemsCount` virtual and `id`) matches a real cart. The row is created on the first add, through `cartRepository.ensureExists`, which is a single `findOneAndUpdate` with `upsert` + `$setOnInsert`. That replaced a check-then-create pair whose gap let two concurrent requests both try to insert; because `user` is unique on `Cart`, the loser got a `11000` surfaced to the user as "user تکراری است". The repository still catches `11000`, but doesn't need to re-read: its return value is discarded either way (`addItemAtomically` only cares that a cart row now exists by this point), and the rival's upsert already created it, so the next `pushItem` call succeeds against the now-existing document.
+
+`src/utils/price.js` exports `effectivePrice(product)` = `discountPrice ?? price`. **`??`, not `||`** — the model's "no discount" value is `null`, so `||` would also discard a legitimate `discountPrice` of 0. This is the single source for that formula; cart and order both call it, which is what keeps the cart total and the order subtotal from drifting apart. Never re-inline the expression.
+
+**`orderService.create()` claims the cart atomically before doing anything with it.** `cartRepository.claimForOrder` is one `findOneAndUpdate` filtered on `{ user, "items.0": { $exists: true } }` that empties `items` and returns the document with `returnDocument: "before"` — so the winner gets the contents and every concurrent caller gets `null` → "سبد خرید خالی است.". The old shape read the cart, worked, and cleared it at the very end; the window between those two spanned stock reservation and order insertion, so five parallel submits (a double-clicked pay button is enough) produced five orders, five invoices, and five stock deductions from one cart.
+
+Because the cart leaves the user's hands at that moment, everything after the claim runs inside a `try` that calls `cartRepository.restoreItems(userId, claimedItems)` on any failure — otherwise a failed checkout would cost the user their cart as well as their order. `restoreItems` uses `$set`, not `$push`: pushing would duplicate a product row if the user added something during the failed attempt, breaking the one-row-per-product invariant. `orderService.create()` no longer calls `clearCart` at the end; the claim already did it.
+
+`snapshotCartItems()`, which builds the ids to restore, drops any item whose `product` populated to `null` (its product was deleted) rather than trying to recover an id from it. Once populate has run, the original ObjectId is gone from the in-memory document, so there is nothing valid to put back for that item anyway — and writing `product: null` would violate `cartItemSchema`'s `required: true`, which `restoreItems`'s `findOneAndUpdate` would not catch since it does not run validators. The `restoreItems` call is wrapped in its own inner `try/catch` that only `console.error`s on failure: if the restore itself throws, that must never replace the original error being propagated to the caller.
+
+The rest of it: it re-reads prices from the populated products via `effectivePrice()` rather than trusting the cart's stored `price`, applies `shippingCost = subtotal >= 5,000,000 ? 0 : 150,000`, hardcodes `discount = 0`, snapshots title/image/price into `order.items`, reserves stock, creates the order, then empties the cart.
+
+**There is no checkout controller or service.** `src/routes/checkout.routes.js` mounts `order.controller.js`'s `createOrder` directly, so `POST /api/checkout` is a pure alias of `POST /api/orders` — same validation, same handler, same response, byte for byte. The old `checkout.service.js` re-ran `orderService`'s own two checks (non-empty cart, address ownership) before delegating to it, which cost two extra queries and, worse, answered with different codes: `404` for an address that does not exist versus `403` for one that belongs to someone else. That difference is an oracle — it confirms which address ids are real. `orderService.create()` avoids it by resolving both cases through a single `findByIdAndUser` and returning one `400` with one message; keep it that way.
+
+Unlike `loadCart`, `orderService.create()` deliberately **does not** prune an item whose product vanished — it throws a 400. The asymmetry is intentional: a read may quietly repair itself, but a money transaction must never silently change what the user is buying. The client is expected to re-read the cart (which self-heals) and let the user re-confirm.
+
+**Stock is decremented at order time**, not at add-to-cart time. `productRepository.decreaseStock` does a conditional atomic update (`{ _id, stock: { $gte: qty } }` + `$inc: -qty`) and returns `null` when there isn't enough stock — the `stock >= qty` check lives inside the query, so there is no check-then-write race. `orderService.reserveStock()` reserves every item in parallel with `Promise.allSettled`, not `Promise.all` — a single item's query genuinely rejecting (a transient DB error, not just insufficient stock) must not short-circuit before the other parallel decrements are known, or whichever of them already succeeded would leak: decremented in the database but never released. If any item came back short on stock or its query rejected, `releaseStock()` hands back only the ones that actually succeeded; a rejected query re-throws that original error, and running out of stock throws a 400 naming the affected products. Local MongoDB runs standalone (no replica set), so **multi-document transactions are not available** — this compensation pattern is the substitute.
+
+`PATCH /api/orders/:id/cancel` is the other side of it. `orderRepository.cancel` is a single `findOneAndUpdate` filtered on `{ _id, user, status: { $in: ["pending", "processing"] } }` — the status test lives inside the query, so of N concurrent cancels exactly one flips the document and the rest get `null`. That is what makes it safe for the winner, and only the winner, to call `releaseStock()`; a read-then-check would let every request see a cancellable order and inflate stock by a multiple. Anything else that cancels an order must reuse this method rather than setting `status` directly. `null` is disambiguated by `explainCancelFailure()`: 404 when the order is missing *or* belongs to someone else (one message either way, so order ids cannot be probed), 400 when already cancelled or past `processing`.
+
+`PATCH /:id/cancel` is registered **before** `GET /:id` in `order.routes.js`, matching the literal-before-`:id` rule the product routes follow.
+
+Cancelling does not touch `paymentStatus`; the enum has no `refunded` state and there is no payment integration yet, so a paid order that is cancelled still reads `paid`.
 
 ### Addresses
 
-`addressService` maintains the "exactly one default" invariant itself: the first address a user creates is forced `isDefault: true`, setting a new default calls `clearDefault(userId)` first, and deleting the default promotes the first remaining address.
+`addressService` maintains the "exactly one default" invariant itself: the first address a user creates is forced `isDefault: true`, promoting an address calls `clearDefault(userId)` first, and deleting the default promotes `findByUser(userId)[0]` — that query sorts `{ isDefault: -1, createdAt: -1 }`, so the promoted one is the **newest** remaining address, not the oldest.
+
+**Editing an address must never demote it.** `isDefault` in `addressSchema` deliberately has **no** `.default(false)`: with one, a `PUT` that simply omits the field is indistinguishable from an explicit `false`, so editing the default address (to fix a typo, say) silently stripped it and left the user with zero defaults. `addressService.update` therefore computes `data.isDefault === true || address.isDefault` — the invariant is "exactly one", not "at most one", so the only way to change which address is default is to promote a different one. `create` copes with the absent field via `data.isDefault ?? false`.
+
+**The invariant is enforced by the database, not by service discipline.** `address.model.js` declares a partial unique index — `{ user: 1 }`, `unique`, `partialFilterExpression: { isDefault: true }` — so uniqueness applies only among a user's default addresses and any number of non-default ones is fine. Without it, `create`'s count-then-decide-then-write had a gap: five concurrent creates all saw "no default yet" and all made themselves default (measured: 3 defaults out of 5).
+
+Both indexes sit on the key `{ user: 1 }`, so **both need explicit names** (`user_lookup`, `user_single_default`); MongoDB derives `user_1` for either and rejects the second with `IndexKeySpecsConflict`.
+
+The index turns a lost race into an `11000`, which `addressService` translates rather than surfacing: `create` retries once with `isDefault: false` (the address should still be created — the user's input was fine), `remove` ignores it (someone else already became default, so no successor is needed), and `promoteToDefault` loops up to `PROMOTION_ATTEMPTS` times because clearing the others and setting this one are two writes that a rival can slip between. Exhausting the attempts throws a readable 409 instead of the generic "user تکراری است" the duplicate-key handler would produce. Editing an address that is *already* default skips the promotion path entirely — it already owns the index entry.
+
+A `null` return from `addressRepository.update` itself (not a thrown `11000`) means something different from a lost promotion race: `update` filters only on `id`, and ownership was already checked earlier by `update()`'s own `findByIdAndUser` call, so `null` here means the address was deleted by a concurrent request in the gap between that check and this write. `promoteToDefault` disambiguates this as a 404 rather than retrying (retrying cannot help — the document is gone) or letting it fall through as a silent `200` with `data: null`.
+
+`npm run fix:address-defaults` repairs both failure modes: zero defaults (promotes `findByUser(userId)[0]`, the same address the app would pick) and multiple defaults (keeps that same one, demotes the rest, printing exactly which). **Run it before deploying this version** — a partial unique index cannot be built over data that violates it, and Mongoose's `autoIndex` logs that failure rather than crashing, so the app would come up silently without the guarantee.
 
 ### Products
 
 Query params accepted by `GET /api/products` (parsed in `product.service.js`): `brand`, `category` (comma-separated or repeated), `search`, `minPrice`/`maxPrice` (applied to the **effective** price via `$expr` + `$ifNull`), `discount=true`, `featured=true`, `sort=newest|price_asc|price_desc|rating`, `page`, `limit` (capped at 60). Anything invalid falls back to a default instead of erroring. Note that `price_asc`/`price_desc` sort by the raw `price` field, not the effective price — fixing that requires an aggregation pipeline.
 
-`slug` is `required` + `unique`, but only the seed script generates one (slugified title + random suffix), so any code path creating a product must supply a slug. `discountPrice` defaults to `null` and, when set, is the effective price everywhere; the seed script fabricates a 20% discount for products over 3,000,000.
+`slug` is `required` + `unique`, but only the seed script generates one (slugified title + random suffix), so any code path creating a product must supply a slug. `discountPrice` defaults to `null` and, when set, is the effective price everywhere — always via `effectivePrice()` from `src/utils/price.js`, never by re-inlining `discountPrice ?? price`. The seed script fabricates a 20% discount for products over 3,000,000.
 
 `src/routes/product.routes.js` registers `/brands`, `/categories`, `/featured`, `/discounts`, `/newest` **before** `/:id` — keep new literal product routes above the `/:id` catch-all.
 
 ### Middleware stack
 
 `app.js` order (order matters — Express runs them top to bottom): `helmet` → `cors` → `compression` → `express.json({ limit: "100kb" })` → `sanitizeBody` → `morgan` → `apiLimiter` on `/api` → routes → `notFoundHandler` → `errorHandler`.
+
+`app.set("trust proxy", n)` runs before all of them, but **only when `TRUST_PROXY` is a positive number**. Off by default on purpose: behind a proxy the client IP lives in `X-Forwarded-For` and without this every user shares the proxy's IP, so `apiLimiter` throttles everyone together; but if the app is directly exposed and trusts that header anyway, a client can forge a fresh IP per request and bypass rate limiting entirely. Set it to the real number of hops at deploy time, not preemptively.
 
 Rate limits live in `src/middlewares/rateLimit.middleware.js`: `apiLimiter` (300 per 15 min, all of `/api`) and `authLimiter` (10 per 15 min, `skipSuccessfulRequests`), applied per-route to `POST /api/auth/register` and `POST /api/auth/login` only — not to `GET /api/auth/profile`. Both reject via `next(new AppError(..., 429))` so 429s have the same body shape as every other error.
 

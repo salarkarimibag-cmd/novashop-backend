@@ -2,6 +2,7 @@ import mongoose from "mongoose";
 import * as yup from "yup";
 
 import AppError from "../utils/AppError.js";
+import { isDuplicateKeyError } from "../utils/mongoErrors.js";
 
 // هر درخواستی که به هیچ Route ای نخورده باشد به اینجا می‌رسد
 export const notFoundHandler = (req, res, next) => {
@@ -30,7 +31,7 @@ export const errorHandler = (err, req, res, next) => {
   }
 
   // مقدار تکراری روی فیلد unique
-  else if (err.code === 11000) {
+  else if (isDuplicateKeyError(err)) {
     const field = Object.keys(err.keyValue ?? {})[0] ?? "مقدار";
     error = new AppError(`${field} تکراری است`, 409);
   }

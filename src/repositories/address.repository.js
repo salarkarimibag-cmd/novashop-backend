@@ -1,48 +1,61 @@
 import Address from "../models/address.model.js";
 
-class AddressRepository {
-  async create(data) {
-    return await Address.create(data);
-  }
+const create = async (data) => {
+  return await Address.create(data);
+};
 
-  async findByUser(userId) {
-    return await Address.find({ user: userId }).sort({
-      isDefault: -1,
-      createdAt: -1,
-    });
-  }
+const findByUser = async (userId) => {
+  return await Address.find({ user: userId }).sort({
+    isDefault: -1,
+    createdAt: -1,
+  });
+};
 
-  async findById(id) {
-    return await Address.findById(id);
-  }
+const findByIdAndUser = async (id, userId) => {
+  return await Address.findOne({
+    _id: id,
+    user: userId,
+  });
+};
 
-  async findByIdAndUser(id, userId) {
-    return await Address.findOne({
-      _id: id,
-      user: userId,
-    });
-  }
+const update = async (id, data) => {
+  return await Address.findByIdAndUpdate(id, data, {
+    returnDocument: "after",
+    runValidators: true,
+  });
+};
 
-  async update(id, data) {
-    return await Address.findByIdAndUpdate(id, data, {
-      returnDocument: "after",
-      runValidators: true,
-    });
-  }
+const remove = async (id) => {
+  return await Address.findByIdAndDelete(id);
+};
 
-  async delete(id) {
-    return await Address.findByIdAndDelete(id);
-  }
+const clearDefault = async (userId) => {
+  return await Address.updateMany({ user: userId }, { isDefault: false });
+};
 
-  async clearDefault(userId) {
-    return await Address.updateMany({ user: userId }, { isDefault: false });
-  }
+// چند آدرسِ مشخص را یک‌جا غیرپیش‌فرض می‌کند (مصرف‌کننده:
+// src/scripts/fixAddressDefaults.js، برای آدرس‌های اضافیِ یک کاربر
+// که هر کدام یک تعمیر جدا نمی‌خواهند).
+const demoteMany = async (ids) => {
+  return await Address.updateMany(
+    { _id: { $in: ids } },
+    { isDefault: false },
+  );
+};
 
-  async countByUser(userId) {
-    return await Address.countDocuments({
-      user: userId,
-    });
-  }
-}
+const countByUser = async (userId) => {
+  return await Address.countDocuments({
+    user: userId,
+  });
+};
 
-export default new AddressRepository();
+export default {
+  create,
+  findByUser,
+  findByIdAndUser,
+  update,
+  remove,
+  clearDefault,
+  demoteMany,
+  countByUser,
+};

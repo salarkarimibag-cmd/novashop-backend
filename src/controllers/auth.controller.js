@@ -1,12 +1,9 @@
-import {
-  registerUser,
-  loginUser,
-  getProfile,
-} from "../services/auth.service.js";
+import authService from "../services/auth.service.js";
 
-export const register = async (req, res, next) => {
+// POST /api/auth/register
+const register = async (req, res, next) => {
   try {
-    const result = await registerUser(req.body);
+    const result = await authService.register(req.body);
 
     res.status(201).json({
       success: true,
@@ -18,9 +15,10 @@ export const register = async (req, res, next) => {
   }
 };
 
-export const login = async (req, res, next) => {
+// POST /api/auth/login
+const login = async (req, res, next) => {
   try {
-    const result = await loginUser(req.body.phone, req.body.password);
+    const result = await authService.login(req.body.phone, req.body.password);
 
     res.status(200).json({
       success: true,
@@ -32,9 +30,10 @@ export const login = async (req, res, next) => {
   }
 };
 
-export const profile = async (req, res, next) => {
+// GET /api/auth/profile
+const profile = async (req, res, next) => {
   try {
-    const user = await getProfile(req.user.id);
+    const user = await authService.getProfile(req.authenticatedUser);
 
     res.status(200).json({
       success: true,
@@ -43,4 +42,10 @@ export const profile = async (req, res, next) => {
   } catch (error) {
     next(error);
   }
+};
+
+export default {
+  register,
+  login,
+  profile,
 };
