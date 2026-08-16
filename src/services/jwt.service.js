@@ -1,6 +1,6 @@
 import jwt from "jsonwebtoken";
 
-export const generateAccessToken = (user) => {
+const generateAccessToken = (user) => {
   return jwt.sign(
     {
       id: user._id,
@@ -13,6 +13,11 @@ export const generateAccessToken = (user) => {
   );
 };
 
-export const verifyAccessToken = (token) => {
+const verifyAccessToken = (token) => {
   return jwt.verify(token, process.env.JWT_SECRET);
+};
+
+export default {
+  generateAccessToken,
+  verifyAccessToken,
 };

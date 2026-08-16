@@ -3,7 +3,7 @@ import productService from "../services/product.service.js";
 const SPECIAL_LIST_LIMIT = 8;
 
 // GET /api/products
-export const getProducts = async (req, res, next) => {
+const getProducts = async (req, res, next) => {
   try {
     const { products, total, page, pages } = await productService.getProducts(
       req.query,
@@ -23,7 +23,7 @@ export const getProducts = async (req, res, next) => {
 };
 
 // GET /api/products/:id
-export const getProductById = async (req, res, next) => {
+const getProductById = async (req, res, next) => {
   try {
     const product = await productService.getProductById(req.params.id);
 
@@ -37,7 +37,7 @@ export const getProductById = async (req, res, next) => {
 };
 
 // GET /api/products/brands
-export const getBrands = async (req, res, next) => {
+const getBrands = async (req, res, next) => {
   try {
     const brands = await productService.getBrands();
 
@@ -52,7 +52,7 @@ export const getBrands = async (req, res, next) => {
 };
 
 // GET /api/products/categories
-export const getCategories = async (req, res, next) => {
+const getCategories = async (req, res, next) => {
   try {
     const categories = await productService.getCategories();
 
@@ -67,7 +67,7 @@ export const getCategories = async (req, res, next) => {
 };
 
 // GET /api/products/featured
-export const getFeaturedProducts = async (req, res, next) => {
+const getFeaturedProducts = async (req, res, next) => {
   try {
     const { products } = await productService.getProducts({
       featured: "true",
@@ -84,7 +84,7 @@ export const getFeaturedProducts = async (req, res, next) => {
 };
 
 // GET /api/products/discounts
-export const getDiscountProducts = async (req, res, next) => {
+const getDiscountProducts = async (req, res, next) => {
   try {
     const { products } = await productService.getProducts({
       discount: "true",
@@ -101,7 +101,7 @@ export const getDiscountProducts = async (req, res, next) => {
 };
 
 // GET /api/products/newest
-export const getNewestProducts = async (req, res, next) => {
+const getNewestProducts = async (req, res, next) => {
   try {
     const { products } = await productService.getProducts({
       sort: "newest",
@@ -115,4 +115,14 @@ export const getNewestProducts = async (req, res, next) => {
   } catch (error) {
     next(error);
   }
+};
+
+export default {
+  getProducts,
+  getProductById,
+  getBrands,
+  getCategories,
+  getFeaturedProducts,
+  getDiscountProducts,
+  getNewestProducts,
 };

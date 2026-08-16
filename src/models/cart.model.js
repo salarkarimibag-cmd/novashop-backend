@@ -38,11 +38,6 @@ const cartSchema = new mongoose.Schema(
       type: [cartItemSchema],
       default: [],
     },
-
-    totalPrice: {
-      type: Number,
-      default: 0,
-    },
   },
   {
     timestamps: true,
@@ -51,6 +46,18 @@ const cartSchema = new mongoose.Schema(
 
 cartSchema.virtual("itemsCount").get(function () {
   return this.items.reduce((total, item) => total + item.quantity, 0);
+});
+
+// totalPrice عمداً فیلد ذخیره‌شده نیست.
+//
+// وقتی ذخیره می‌شد، هر تغییری در items باید دستی آن را هم به‌روز
+// می‌کرد — یعنی دو منبع حقیقت که می‌توانستند از هم فاصله بگیرند.
+// مهم‌تر اینکه به‌روز کردنش نیاز به خواندن کل سبد داشت، و همین مانع
+// استفاده از عملگرهای اتمیک مونگو ($inc) روی تعداد آیتم‌ها می‌شد.
+//
+// چون virtual در toJSON فعال است، شکل خروجی API عوض نمی‌شود.
+cartSchema.virtual("totalPrice").get(function () {
+  return this.items.reduce((total, item) => total + item.price * item.quantity, 0);
 });
 
 cartSchema.set("toJSON", {

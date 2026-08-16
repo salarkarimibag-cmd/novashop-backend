@@ -7,11 +7,7 @@ import {
   orderIdParamSchema,
 } from "../validations/order.validation.js";
 
-import {
-  createOrder,
-  getOrders,
-  getOrderById,
-} from "../controllers/order.controller.js";
+import orderController from "../controllers/order.controller.js";
 
 const router = express.Router();
 
@@ -19,12 +15,23 @@ const router = express.Router();
 router.use(authMiddleware);
 
 // ایجاد سفارش
-router.post("/", validate(orderSchema), createOrder);
+router.post("/", validate(orderSchema), orderController.createOrder);
 
 // دریافت لیست سفارش‌های کاربر
-router.get("/", getOrders);
+router.get("/", orderController.getOrders);
+
+// لغو سفارش — قبل از /:id بیاید تا با آن تداخل نکند
+router.patch(
+  "/:id/cancel",
+  validate(orderIdParamSchema, "params"),
+  orderController.cancelOrder,
+);
 
 // دریافت جزئیات یک سفارش
-router.get("/:id", validate(orderIdParamSchema, "params"), getOrderById);
+router.get(
+  "/:id",
+  validate(orderIdParamSchema, "params"),
+  orderController.getOrderById,
+);
 
 export default router;

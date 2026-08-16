@@ -27,6 +27,20 @@ const allowedOrigins = (process.env.CORS_ORIGIN ?? "")
   .map((origin) => origin.trim())
   .filter(Boolean);
 
+// تعداد پروکسی‌های قابل اعتماد جلوی برنامه (nginx، لیارا، Vercel و ...).
+// پشت پروکسی، آدرس IP که Express می‌بیند آدرس پروکسی است نه کاربر، پس
+// rate limit همه کاربران را یک نفر می‌شمارد و عملاً بی‌اثر می‌شود.
+//
+// پیش‌فرض خاموش است و این عمدی است: اگر برنامه مستقیم در معرض اینترنت
+// باشد و ما به X-Forwarded-For اعتماد کنیم، هر کسی می‌تواند آن هدر را
+// خودش بفرستد و با هر درخواست یک IP جعلی جدید بسازد — یعنی rate limit
+// را کامل دور بزند. پس فقط جایی روشن شود که واقعاً پروکسی وجود دارد.
+const TRUST_PROXY_HOPS = Number(process.env.TRUST_PROXY) || 0;
+
+if (TRUST_PROXY_HOPS > 0) {
+  app.set("trust proxy", TRUST_PROXY_HOPS);
+}
+
 // ترتیب middleware ها مهم است و از بالا به پایین اجرا می‌شوند
 app.use(helmet());
 app.use(cors({ origin: allowedOrigins.length ? allowedOrigins : true }));

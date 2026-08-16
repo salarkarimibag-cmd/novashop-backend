@@ -82,6 +82,29 @@ const productSchema = new mongoose.Schema(
   },
 );
 
+// ایندکس‌ها بر اساس کوئری‌های واقعی product.repository.js چیده شده‌اند.
+// محصولات خواندن‌محورند (فقط اسکریپت seed می‌نویسد)، پس هزینه نگهداری
+// ایندکس در برابر سود خواندن ناچیز است.
+
+// مرتب‌سازی پیش‌فرض هر لیست محصول
+productSchema.index({ createdAt: -1 });
+
+// فیلتر brand و category، و همچنین distinct() برای ساخت لیست فیلترها
+productSchema.index({ brand: 1 });
+productSchema.index({ category: 1 });
+
+// endpoint محصولات ویژه: هم فیلتر می‌کند هم با createdAt مرتب می‌کند
+productSchema.index({ isFeatured: 1, createdAt: -1 });
+
+// sort=price_asc | price_desc و sort=rating.
+// بدون این‌ها مونگو باید کل نتیجه را در حافظه مرتب کند و روی
+// کاتالوگ بزرگ با خطای «Sort exceeded memory limit» شکست می‌خورد.
+productSchema.index({ price: 1 });
+productSchema.index({ rating: -1 });
+
+// عمداً روی discountPrice ایندکس نساختیم: کوئری آن { $ne: null } است
+// و مونگو برای نفی، ایندکس را به‌شکل مؤثر استفاده نمی‌کند.
+
 const Product =
   mongoose.models.Product || mongoose.model("Product", productSchema);
 

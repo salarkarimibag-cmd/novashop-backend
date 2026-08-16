@@ -1,5 +1,12 @@
 import * as yup from "yup";
 
+import { objectId } from "./common.validation.js";
+
+// مسیرهایی که شناسه آدرس را از پارامتر آدرس می‌گیرند
+export const addressIdParamSchema = yup.object({
+  id: objectId("شناسه آدرس نامعتبر است.").required("شناسه آدرس الزامی است."),
+});
+
 export const addressSchema = yup.object({
   fullName: yup.string().trim().required("نام و نام خانوادگی الزامی است."),
 
@@ -25,5 +32,8 @@ export const addressSchema = yup.object({
     .matches(/^\d{10}$/, "کد پستی باید ۱۰ رقم باشد.")
     .required("کد پستی الزامی است."),
 
-  isDefault: yup.boolean().default(false),
+  // بدون default عمدی: باید «نفرستادن» از «false فرستادن» قابل تشخیص باشد.
+  // در ویرایش، نفرستادن یعنی «به پیش‌فرض بودن کاری ندارم» — اگر اینجا
+  // default(false) بگذاریم، هر ویرایشِ ساده آدرس را از پیش‌فرض درمی‌آورد.
+  isDefault: yup.boolean(),
 });

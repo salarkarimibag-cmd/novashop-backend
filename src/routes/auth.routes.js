@@ -1,7 +1,6 @@
 import express from "express";
 
-import { register, login, profile } from "../controllers/auth.controller.js";
-
+import authController from "../controllers/auth.controller.js";
 import authMiddleware from "../middlewares/auth.middleware.js";
 import validate from "../middlewares/validate.middleware.js";
 import { authLimiter } from "../middlewares/rateLimit.middleware.js";
@@ -12,10 +11,20 @@ import {
 
 const router = express.Router();
 
-router.post("/register", authLimiter, validate(registerSchema), register);
+router.post(
+  "/register",
+  authLimiter,
+  validate(registerSchema),
+  authController.register,
+);
 
-router.post("/login", authLimiter, validate(loginSchema), login);
+router.post(
+  "/login",
+  authLimiter,
+  validate(loginSchema),
+  authController.login,
+);
 
-router.get("/profile", authMiddleware, profile);
+router.get("/profile", authMiddleware, authController.profile);
 
 export default router;

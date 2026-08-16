@@ -87,6 +87,13 @@ const orderSchema = new mongoose.Schema(
   },
 );
 
+// تنها کوئری سفارش‌ها همیشه بر اساس کاربر است و همیشه با
+// createdAt نزولی مرتب می‌شود (orderRepository.findByUser).
+// ایندکس ترکیبی هر دو کار را با هم پوشش می‌دهد: هم فیلتر کاربر،
+// هم مرتب‌سازی — بدون آن مونگو باید همه سفارش‌های سایت را بخواند
+// و بعد در حافظه مرتب کند.
+orderSchema.index({ user: 1, createdAt: -1 });
+
 const Order = mongoose.model("Order", orderSchema);
 
 export default Order;

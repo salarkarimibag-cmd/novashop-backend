@@ -121,28 +121,10 @@ const increaseStock = async (productId, quantity) => {
   });
 };
 
-const create = async (data) => {
-  return await Product.create(data);
-};
-
-const update = async (id, data) => {
-  return await Product.findByIdAndUpdate(id, data, {
-    returnDocument: "after",
-    runValidators: true,
-  });
-};
-
-const remove = async (id) => {
-  return await Product.findByIdAndDelete(id);
-};
-
 export default {
   findManyWithCount,
   findById,
   distinctValues,
   decreaseStock,
   increaseStock,
-  create,
-  update,
-  remove,
 };

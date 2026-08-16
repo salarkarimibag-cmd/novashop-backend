@@ -1,7 +1,7 @@
 import orderService from "../services/order.service.js";
 
 // POST /api/orders
-export const createOrder = async (req, res, next) => {
+const createOrder = async (req, res, next) => {
   try {
     const order = await orderService.create(req.user.id, req.body);
 
@@ -16,7 +16,7 @@ export const createOrder = async (req, res, next) => {
 };
 
 // GET /api/orders
-export const getOrders = async (req, res, next) => {
+const getOrders = async (req, res, next) => {
   try {
     const orders = await orderService.getAll(req.user.id);
 
@@ -31,7 +31,7 @@ export const getOrders = async (req, res, next) => {
 };
 
 // GET /api/orders/:id
-export const getOrderById = async (req, res, next) => {
+const getOrderById = async (req, res, next) => {
   try {
     const order = await orderService.getById(req.params.id, req.user.id);
 
@@ -42,4 +42,26 @@ export const getOrderById = async (req, res, next) => {
   } catch (error) {
     next(error);
   }
+};
+
+// PATCH /api/orders/:id/cancel
+const cancelOrder = async (req, res, next) => {
+  try {
+    const order = await orderService.cancel(req.params.id, req.user.id);
+
+    res.status(200).json({
+      success: true,
+      message: "سفارش لغو شد و موجودی محصولات برگشت.",
+      data: order,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export default {
+  createOrder,
+  getOrders,
+  getOrderById,
+  cancelOrder,
 };

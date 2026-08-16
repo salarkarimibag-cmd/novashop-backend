@@ -8,7 +8,9 @@
     "dev": "nodemon src/server.js",
     "start": "node src/server.js",
     "seed": "node src/scripts/seedProducts.js",
-    "products": "node src/scripts/showProducts.js"
+    "products": "node src/scripts/showProducts.js",
+    "fix:address-defaults": "node src/scripts/fixAddressDefaults.js",
+    "fix:cart-totals": "node src/scripts/dropStoredCartTotals.js"
   },
   "keywords": [
     "novashop",
