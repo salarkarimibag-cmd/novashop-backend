@@ -121,10 +121,32 @@ const increaseStock = async (productId, quantity) => {
   });
 };
 
+const create = async (data) => {
+  return await Product.create(data);
+};
+
+// slug عمداً هرچه data باشد دست‌نخورده می‌ماند: data از productSchema
+// می‌آید که اصلاً فیلد slug ندارد (src/validations/product.validation.js)،
+// پس این findByIdAndUpdate هیچ‌وقت آن را عوض نمی‌کند — یعنی slug یک
+// آدرس ثابت می‌ماند، حتی وقتی عنوان محصول بعداً ویرایش شود.
+const update = async (id, data) => {
+  return await Product.findByIdAndUpdate(id, data, {
+    returnDocument: "after",
+    runValidators: true,
+  });
+};
+
+const remove = async (id) => {
+  return await Product.findByIdAndDelete(id);
+};
+
 export default {
   findManyWithCount,
   findById,
   distinctValues,
   decreaseStock,
   increaseStock,
+  create,
+  update,
+  remove,
 };

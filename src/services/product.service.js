@@ -1,5 +1,6 @@
 import productRepository from "../repositories/product.repository.js";
 import AppError from "../utils/AppError.js";
+import { generateSlug } from "../utils/slug.js";
 
 const DEFAULT_LIMIT = 12;
 const MAX_LIMIT = 60;
@@ -82,9 +83,43 @@ const getCategories = async () => {
   return await productRepository.distinctValues("category");
 };
 
+// data از productSchema می‌آید (src/validations/product.validation.js)،
+// پس فیلد slug ندارد — اینجا تنها جای برنامه است (به‌جز اسکریپت seed)
+// که یک محصول واقعاً ساخته می‌شود، پس تنها جایی هم هست که باید slug
+// را تولید کند.
+const createProduct = async (data) => {
+  return await productRepository.create({
+    ...data,
+    slug: generateSlug(data.title),
+  });
+};
+
+const updateProduct = async (id, data) => {
+  const product = await productRepository.update(id, data);
+
+  if (!product) {
+    throw new AppError("محصول پیدا نشد", 404);
+  }
+
+  return product;
+};
+
+const removeProduct = async (id) => {
+  const product = await productRepository.remove(id);
+
+  if (!product) {
+    throw new AppError("محصول پیدا نشد", 404);
+  }
+
+  return product;
+};
+
 export default {
   getProducts,
   getProductById,
   getBrands,
   getCategories,
+  createProduct,
+  updateProduct,
+  removeProduct,
 };

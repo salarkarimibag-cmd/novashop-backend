@@ -117,6 +117,53 @@ const getNewestProducts = async (req, res, next) => {
   }
 };
 
+// POST /api/products (ادمین)
+const createProduct = async (req, res, next) => {
+  try {
+    const product = await productService.createProduct(req.body);
+
+    res.status(201).json({
+      success: true,
+      message: "محصول با موفقیت ایجاد شد",
+      product,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// PUT /api/products/:id (ادمین)
+const updateProduct = async (req, res, next) => {
+  try {
+    const product = await productService.updateProduct(
+      req.params.id,
+      req.body,
+    );
+
+    res.status(200).json({
+      success: true,
+      message: "محصول با موفقیت ویرایش شد",
+      product,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// DELETE /api/products/:id (ادمین)
+const removeProduct = async (req, res, next) => {
+  try {
+    await productService.removeProduct(req.params.id);
+
+    res.status(200).json({
+      success: true,
+      message: "محصول با موفقیت حذف شد",
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 export default {
   getProducts,
   getProductById,
@@ -125,4 +172,7 @@ export default {
   getFeaturedProducts,
   getDiscountProducts,
   getNewestProducts,
+  createProduct,
+  updateProduct,
+  removeProduct,
 };

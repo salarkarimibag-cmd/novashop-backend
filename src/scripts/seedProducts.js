@@ -3,14 +3,7 @@ import "dotenv/config";
 import connectDB from "../config/db.js";
 import Product from "../models/product.model.js";
 import products from "../data/products.js";
-
-const slugify = (text) =>
-  text
-    .toString()
-    .trim()
-    .toLowerCase()
-    .replace(/\s+/g, "-")
-    .replace(/[^\w\u0600-\u06FF-]/g, "");
+import { generateSlug } from "../utils/slug.js";
 
 const seedProducts = async () => {
   try {
@@ -26,9 +19,7 @@ const seedProducts = async () => {
 
       return {
         title: product.title,
-        slug: `${slugify(product.title)}-${Math.random()
-          .toString(36)
-          .substring(2, 7)}`,
+        slug: generateSlug(product.title),
 
         description: product.description,
 
