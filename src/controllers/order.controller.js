@@ -1,63 +1,48 @@
 import orderService from "../services/order.service.js";
+import asyncHandler from "../middlewares/asyncHandler.middleware.js";
 
 // POST /api/orders
-const createOrder = async (req, res, next) => {
-  try {
-    const order = await orderService.create(req.user.id, req.body);
+const createOrder = asyncHandler(async (req, res) => {
+  const order = await orderService.create(req.user.id, req.body);
 
-    res.status(201).json({
-      success: true,
-      message: "سفارش با موفقیت ثبت شد",
-      data: order,
-    });
-  } catch (error) {
-    next(error);
-  }
-};
+  res.status(201).json({
+    success: true,
+    message: "سفارش با موفقیت ثبت شد",
+    data: order,
+  });
+});
 
 // GET /api/orders
-const getOrders = async (req, res, next) => {
-  try {
-    const orders = await orderService.getAll(req.user.id);
+const getOrders = asyncHandler(async (req, res) => {
+  const orders = await orderService.getAll(req.user.id);
 
-    res.status(200).json({
-      success: true,
-      message: "لیست سفارش‌ها دریافت شد",
-      data: orders,
-    });
-  } catch (error) {
-    next(error);
-  }
-};
+  res.status(200).json({
+    success: true,
+    message: "لیست سفارش‌ها دریافت شد",
+    data: orders,
+  });
+});
 
 // GET /api/orders/:id
-const getOrderById = async (req, res, next) => {
-  try {
-    const order = await orderService.getById(req.params.id, req.user.id);
+const getOrderById = asyncHandler(async (req, res) => {
+  const order = await orderService.getById(req.params.id, req.user.id);
 
-    res.status(200).json({
-      success: true,
-      data: order,
-    });
-  } catch (error) {
-    next(error);
-  }
-};
+  res.status(200).json({
+    success: true,
+    data: order,
+  });
+});
 
 // PATCH /api/orders/:id/cancel
-const cancelOrder = async (req, res, next) => {
-  try {
-    const order = await orderService.cancel(req.params.id, req.user.id);
+const cancelOrder = asyncHandler(async (req, res) => {
+  const order = await orderService.cancel(req.params.id, req.user.id);
 
-    res.status(200).json({
-      success: true,
-      message: "سفارش لغو شد و موجودی محصولات برگشت.",
-      data: order,
-    });
-  } catch (error) {
-    next(error);
-  }
-};
+  res.status(200).json({
+    success: true,
+    message: "سفارش لغو شد و موجودی محصولات برگشت.",
+    data: order,
+  });
+});
 
 export default {
   createOrder,

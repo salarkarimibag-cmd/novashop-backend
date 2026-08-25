@@ -1,48 +1,37 @@
 import authService from "../services/auth.service.js";
+import asyncHandler from "../middlewares/asyncHandler.middleware.js";
 
 // POST /api/auth/register
-const register = async (req, res, next) => {
-  try {
-    const result = await authService.register(req.body);
+const register = asyncHandler(async (req, res) => {
+  const result = await authService.register(req.body);
 
-    res.status(201).json({
-      success: true,
-      message: "ثبت نام موفق",
-      data: result,
-    });
-  } catch (error) {
-    next(error);
-  }
-};
+  res.status(201).json({
+    success: true,
+    message: "ثبت نام موفق",
+    data: result,
+  });
+});
 
 // POST /api/auth/login
-const login = async (req, res, next) => {
-  try {
-    const result = await authService.login(req.body.phone, req.body.password);
+const login = asyncHandler(async (req, res) => {
+  const result = await authService.login(req.body.phone, req.body.password);
 
-    res.status(200).json({
-      success: true,
-      message: "ورود موفق",
-      data: result,
-    });
-  } catch (error) {
-    next(error);
-  }
-};
+  res.status(200).json({
+    success: true,
+    message: "ورود موفق",
+    data: result,
+  });
+});
 
 // GET /api/auth/profile
-const profile = async (req, res, next) => {
-  try {
-    const user = await authService.getProfile(req.authenticatedUser);
+const profile = asyncHandler(async (req, res) => {
+  const user = await authService.getProfile(req.authenticatedUser);
 
-    res.status(200).json({
-      success: true,
-      data: user,
-    });
-  } catch (error) {
-    next(error);
-  }
-};
+  res.status(200).json({
+    success: true,
+    data: user,
+  });
+});
 
 export default {
   register,

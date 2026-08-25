@@ -1,119 +1,92 @@
 import cartService from "../services/cart.service.js";
+import asyncHandler from "../middlewares/asyncHandler.middleware.js";
 
 // دریافت Cart
-const getCart = async (req, res, next) => {
-  try {
-    const cart = await cartService.getCart(req.user.id);
+const getCart = asyncHandler(async (req, res) => {
+  const cart = await cartService.getCart(req.user.id);
 
-    res.status(200).json({
-      success: true,
-      message: "سبد خرید دریافت شد",
-      data: cart,
-    });
-  } catch (error) {
-    next(error);
-  }
-};
+  res.status(200).json({
+    success: true,
+    message: "سبد خرید دریافت شد",
+    data: cart,
+  });
+});
 
 // افزودن محصول
-const addToCart = async (req, res, next) => {
-  try {
-    const { productId, quantity } = req.body;
+const addToCart = asyncHandler(async (req, res) => {
+  const { productId, quantity } = req.body;
 
-    const cart = await cartService.addToCart(req.user.id, productId, quantity);
+  const cart = await cartService.addToCart(req.user.id, productId, quantity);
 
-    res.status(200).json({
-      success: true,
-      message: "محصول به سبد اضافه شد",
-      data: cart,
-    });
-  } catch (error) {
-    next(error);
-  }
-};
+  res.status(200).json({
+    success: true,
+    message: "محصول به سبد اضافه شد",
+    data: cart,
+  });
+});
 
 // افزایش تعداد
-const increaseQuantity = async (req, res, next) => {
-  try {
-    const cart = await cartService.increaseQuantity(
-      req.user.id,
-      req.params.productId,
-    );
+const increaseQuantity = asyncHandler(async (req, res) => {
+  const cart = await cartService.increaseQuantity(
+    req.user.id,
+    req.params.productId,
+  );
 
-    res.status(200).json({
-      success: true,
-      message: "تعداد محصول افزایش یافت",
-      data: cart,
-    });
-  } catch (error) {
-    next(error);
-  }
-};
+  res.status(200).json({
+    success: true,
+    message: "تعداد محصول افزایش یافت",
+    data: cart,
+  });
+});
 
 // کاهش تعداد
-const decreaseQuantity = async (req, res, next) => {
-  try {
-    const cart = await cartService.decreaseQuantity(
-      req.user.id,
-      req.params.productId,
-    );
+const decreaseQuantity = asyncHandler(async (req, res) => {
+  const cart = await cartService.decreaseQuantity(
+    req.user.id,
+    req.params.productId,
+  );
 
-    res.status(200).json({
-      success: true,
-      message: "تعداد محصول کاهش یافت",
-      data: cart,
-    });
-  } catch (error) {
-    next(error);
-  }
-};
+  res.status(200).json({
+    success: true,
+    message: "تعداد محصول کاهش یافت",
+    data: cart,
+  });
+});
 
 // حذف محصول
-const removeItem = async (req, res, next) => {
-  try {
-    const cart = await cartService.removeItem(
-      req.user.id,
-      req.params.productId,
-    );
+const removeItem = asyncHandler(async (req, res) => {
+  const cart = await cartService.removeItem(
+    req.user.id,
+    req.params.productId,
+  );
 
-    res.status(200).json({
-      success: true,
-      message: "محصول حذف شد",
-      data: cart,
-    });
-  } catch (error) {
-    next(error);
-  }
-};
+  res.status(200).json({
+    success: true,
+    message: "محصول حذف شد",
+    data: cart,
+  });
+});
 
 // پاک کردن Cart
-const clearCart = async (req, res, next) => {
-  try {
-    const cart = await cartService.clearCart(req.user.id);
+const clearCart = asyncHandler(async (req, res) => {
+  const cart = await cartService.clearCart(req.user.id);
 
-    res.status(200).json({
-      success: true,
-      message: "سبد خرید خالی شد",
-      data: cart,
-    });
-  } catch (error) {
-    next(error);
-  }
-};
+  res.status(200).json({
+    success: true,
+    message: "سبد خرید خالی شد",
+    data: cart,
+  });
+});
 
 // تعداد آیتم‌های سبد خرید
-const getCartCount = async (req, res, next) => {
-  try {
-    const count = await cartService.getCartCount(req.user.id);
+const getCartCount = asyncHandler(async (req, res) => {
+  const count = await cartService.getCartCount(req.user.id);
 
-    res.status(200).json({
-      success: true,
-      data: { count },
-    });
-  } catch (error) {
-    next(error);
-  }
-};
+  res.status(200).json({
+    success: true,
+    data: { count },
+  });
+});
 
 export default {
   getCart,
