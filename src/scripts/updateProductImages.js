@@ -3,19 +3,33 @@
 // عمداً از seedProducts استفاده نمی‌شود: آن اسکریپت با deleteMany شروع
 // می‌کند و محصولات را با _id تازه می‌سازد، که ارجاع سفارش‌های ثبت‌شده
 // (order.items.product) را می‌شکند. اینجا سند موجود سر جایش می‌ماند.
+//
+//   npm run update:product-images             اعمال تغییرات
+//   npm run update:product-images -- --dry-run   فقط گزارش، بدون تغییر
+
 import "dotenv/config";
 
-import connectDB from "../config/db.js";
 import Product from "../models/product.model.js";
 import products from "../data/products.js";
+import { runScript, isDryRun } from "./runScript.js";
 
-const run = async () => {
-  await connectDB();
-
+const updateProductImages = async () => {
   let updated = 0;
   const missing = [];
 
   for (const product of products) {
+    if (isDryRun) {
+      const exists = await Product.exists({ title: product.title });
+
+      if (exists) {
+        updated += 1;
+      } else {
+        missing.push(product.title);
+      }
+
+      continue;
+    }
+
     const result = await Product.updateOne(
       { title: product.title },
       { $set: { images: product.images } },
@@ -28,16 +42,11 @@ const run = async () => {
     }
   }
 
-  console.log(`به‌روزرسانی شد: ${updated} از ${products.length}`);
+  console.log(`${isDryRun ? "قابل به‌روزرسانی" : "به‌روزرسانی شد"}: ${updated} از ${products.length}`);
 
   if (missing.length) {
     console.warn("در دیتابیس پیدا نشد:", missing.join(", "));
   }
-
-  process.exit(0);
 };
 
-run().catch((error) => {
-  console.error(error);
-  process.exit(1);
-});
+runScript("خطا در به‌روزرسانی تصاویر محصولات:", updateProductImages);

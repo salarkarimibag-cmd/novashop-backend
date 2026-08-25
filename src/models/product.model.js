@@ -105,7 +105,6 @@ productSchema.index({ rating: -1 });
 // عمداً روی discountPrice ایندکس نساختیم: کوئری آن { $ne: null } است
 // و مونگو برای نفی، ایندکس را به‌شکل مؤثر استفاده نمی‌کند.
 
-const Product =
-  mongoose.models.Product || mongoose.model("Product", productSchema);
+const Product = mongoose.model("Product", productSchema);
 
 export default Product;

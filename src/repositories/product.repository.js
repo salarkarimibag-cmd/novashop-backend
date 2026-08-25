@@ -86,6 +86,21 @@ const findManyWithCount = async (options) => {
   return { items, total };
 };
 
+// لیست محصولات بدون شمارش کل — برای فهرست‌های ویژه (featured/discounts/
+// newest) که صفحه‌بندی ندارند و total را هیچ‌وقت مصرف نمی‌کنند.
+// findManyWithCount برای همین مصرف‌کننده‌ها یک countDocuments اضافه
+// اجرا می‌کرد که نتیجه‌اش همیشه دور ریخته می‌شد؛ روی discounts که
+// فیلترش { discountPrice: { $ne: null } } است (عمداً بدون ایندکس، طبق
+// توضیح بالا)، آن count دورریز یعنی یک full collection scan اضافه در
+// هر بار لود صفحه‌ی اول.
+const findMany = async (options) => {
+  const filter = buildFilter(options);
+
+  return await Product.find(filter)
+    .sort(SORT_MAP[options.sort] ?? SORT_MAP.newest)
+    .limit(options.limit);
+};
+
 const findById = async (id) => {
   return await Product.findById(id);
 };
@@ -142,6 +157,7 @@ const remove = async (id) => {
 
 export default {
   findManyWithCount,
+  findMany,
   findById,
   distinctValues,
   decreaseStock,

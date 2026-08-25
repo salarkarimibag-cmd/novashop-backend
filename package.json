@@ -10,7 +10,8 @@
     "seed": "node src/scripts/seedProducts.js",
     "products": "node src/scripts/showProducts.js",
     "fix:address-defaults": "node src/scripts/fixAddressDefaults.js",
-    "fix:cart-totals": "node src/scripts/dropStoredCartTotals.js"
+    "fix:cart-totals": "node src/scripts/dropStoredCartTotals.js",
+    "update:product-images": "node src/scripts/updateProductImages.js"
   },
   "keywords": [
     "novashop",

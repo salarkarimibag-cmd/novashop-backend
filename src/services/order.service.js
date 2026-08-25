@@ -236,16 +236,19 @@ const cancel = async (id, userId) => {
   // موجودی دقیقاً یک بار برمی‌گردد — حتی اگر کاربر همزمان چند بار
   // دکمه لغو را بزند.
   //
-  // items.product در اینجا populate شده است، ولی increaseStock
-  // شناسه می‌خواهد نه سند.
+  // orderRepository.cancel عمداً populate نمی‌کند، پس اینجا
+  // item.product هنوز همان ObjectId خام است — حتی برای آیتمی که
+  // محصولش بعداً حذف شده. اگر اینجا از سند populate‌شده استفاده
+  // می‌شد، برای چنین آیتمی item.product می‌شد null و موجودی‌اش هرگز
+  // برنمی‌گشت، بدون این‌که هیچ خطایی گزارش شود.
   await releaseStock(
     cancelled.items.map((item) => ({
-      product: item.product?._id ?? item.product,
+      product: item.product,
       quantity: item.quantity,
     })),
   );
 
-  return cancelled;
+  return await cancelled.populate(["address", "items.product"]);
 };
 
 export default {

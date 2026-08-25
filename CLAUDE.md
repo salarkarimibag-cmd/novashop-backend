@@ -86,7 +86,7 @@ The per-request lookup is deliberate. A token is a fixed snapshot valid for 7 da
 
 Verifying the token and loading the user sit in **separate `try` blocks**: one `try` around both would report a database outage as "invalid token".
 
-Route-level protection: `/api/auth` and `/api/products` are public; addresses, cart, orders, and checkout apply `router.use(authMiddleware)` (or per-route for checkout). There is no admin/role guard anywhere despite `role` existing on the User model — product write endpoints are simply not exposed.
+Route-level protection: `/api/auth` and `/api/products` (read endpoints) are public; addresses, cart, orders, and checkout apply `router.use(authMiddleware)` (or per-route for checkout). Product write endpoints (`POST/PUT/DELETE /api/products`) are the one place with a role guard: `src/middlewares/admin.middleware.js` checks `req.user.role === "admin"` and is applied per-route, after `authMiddleware`, the same way checkout applies auth per-route rather than with `router.use`. It re-reads `req.user` the same way `authMiddleware` does — a role change (e.g. an admin demoting another admin) takes effect on the demoted user's very next request, not after their token expires.
 
 ### Cart / order / checkout flow
 

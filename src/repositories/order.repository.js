@@ -44,6 +44,15 @@ const CANCELLABLE_STATUSES = ["pending", "processing"];
 //
 // null یعنی یکی از این‌ها: سفارش وجود ندارد، مال کاربر دیگری است، یا
 // در وضعیتی است که قابل لغو نیست. تفکیکشان کار لایه سرویس است.
+//
+// عمداً اینجا populate نمی‌شود: orderService.cancel قبل از populate کردن
+// به items.product خام (همان ObjectId ذخیره‌شده) نیاز دارد تا موجودی را
+// برای هر آیتم برگرداند — حتی آیتمی که محصولش بعداً حذف شده. اگر همین‌جا
+// populate می‌شد، آن ObjectId برای همیشه از بین می‌رفت و برای محصول
+// حذف‌شده چیزی جز null باقی نمی‌ماند (همان مشکلی که در توضیح
+// snapshotCartItems در CLAUDE.md آمده). سرویس خودش، بعد از برگرداندن
+// موجودی، سند را برای پاسخ به کلاینت populate می‌کند — دقیقاً همان الگویی
+// که create() با order.populate([...]) استفاده می‌کند.
 const cancel = async (id, userId) => {
   return await Order.findOneAndUpdate(
     {
@@ -57,9 +66,7 @@ const cancel = async (id, userId) => {
     {
       returnDocument: "after",
     },
-  )
-    .populate("address")
-    .populate("items.product");
+  );
 };
 
 export default {

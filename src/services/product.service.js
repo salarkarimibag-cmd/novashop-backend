@@ -65,6 +65,19 @@ const getProducts = async (query = {}) => {
   };
 };
 
+// برای فهرست‌های ویژه‌ی صفحه‌ی اول (featured/discounts/newest): بدون
+// صفحه‌بندی، پس getProducts (که total/pages هم حساب می‌کند) اینجا
+// مصرف اضافه است — productRepository.findMany فقط همان چیزی را که
+// این فهرست‌ها واقعاً استفاده می‌کنند برمی‌گرداند.
+const getSpecialList = async ({ onlyFeatured = false, onlyDiscounted = false, sort = "newest", limit }) => {
+  return await productRepository.findMany({
+    onlyFeatured,
+    onlyDiscounted,
+    sort,
+    limit,
+  });
+};
+
 const getProductById = async (id) => {
   const product = await productRepository.findById(id);
 
@@ -116,6 +129,7 @@ const removeProduct = async (id) => {
 
 export default {
   getProducts,
+  getSpecialList,
   getProductById,
   getBrands,
   getCategories,

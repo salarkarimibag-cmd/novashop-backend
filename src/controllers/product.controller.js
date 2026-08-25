@@ -69,8 +69,8 @@ const getCategories = async (req, res, next) => {
 // GET /api/products/featured
 const getFeaturedProducts = async (req, res, next) => {
   try {
-    const { products } = await productService.getProducts({
-      featured: "true",
+    const products = await productService.getSpecialList({
+      onlyFeatured: true,
       limit: SPECIAL_LIST_LIMIT,
     });
 
@@ -86,8 +86,8 @@ const getFeaturedProducts = async (req, res, next) => {
 // GET /api/products/discounts
 const getDiscountProducts = async (req, res, next) => {
   try {
-    const { products } = await productService.getProducts({
-      discount: "true",
+    const products = await productService.getSpecialList({
+      onlyDiscounted: true,
       limit: SPECIAL_LIST_LIMIT,
     });
 
@@ -103,7 +103,7 @@ const getDiscountProducts = async (req, res, next) => {
 // GET /api/products/newest
 const getNewestProducts = async (req, res, next) => {
   try {
-    const { products } = await productService.getProducts({
+    const products = await productService.getSpecialList({
       sort: "newest",
       limit: SPECIAL_LIST_LIMIT,
     });
