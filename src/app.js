@@ -1,4 +1,5 @@
 import express from "express";
+import mongoose from "mongoose";
 import cors from "cors";
 import helmet from "helmet";
 import compression from "compression";
@@ -47,7 +48,12 @@ app.use(cors({ origin: allowedOrigins.length ? allowedOrigins : true }));
 app.use(compression());
 app.use(express.json({ limit: "100kb" }));
 app.use(sanitizeBody);
-app.use(morgan("dev"));
+// فرمت "dev" رنگی و برای خواندن روی ترمینال توسعه طراحی شده؛ روی
+// production که لاگ‌ها معمولاً فایل/سرویس جمع‌آوری می‌شوند، "combined"
+// (فرمت استاندارد Apache) خط‌به‌خط و بدون رنگ‌بندی خواناتر است.
+app.use(
+  morgan(process.env.NODE_ENV === "production" ? "combined" : "dev"),
+);
 
 app.use("/api", apiLimiter);
 
@@ -55,6 +61,19 @@ app.get("/", (req, res) => {
   res.status(200).json({
     success: true,
     message: "NovaShop API is running 🚀",
+  });
+});
+
+// جدا از "/": آن فقط یعنی «پروسه‌ی Node بالاست»، این یعنی «اتصال
+// دیتابیس هم برقرار است». readyState === 1 یعنی connected؛ بدون این
+// بررسی، یک پلتفرم PaaS که فقط "/" را پروب می‌کند، حتی وقتی MongoDB
+// قطع است هم اپ را healthy می‌بیند.
+app.get("/health", (req, res) => {
+  const dbConnected = mongoose.connection.readyState === 1;
+
+  res.status(dbConnected ? 200 : 503).json({
+    success: dbConnected,
+    db: dbConnected ? "connected" : "disconnected",
   });
 });
 
