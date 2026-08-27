@@ -33,8 +33,23 @@ const profile = asyncHandler(async (req, res) => {
   });
 });
 
+// PUT /api/auth/profile
+const updateProfile = asyncHandler(async (req, res) => {
+  const user = await authService.updateProfile(
+    req.authenticatedUser._id,
+    req.body,
+  );
+
+  res.status(200).json({
+    success: true,
+    message: "پروفایل با موفقیت بروزرسانی شد",
+    data: user,
+  });
+});
+
 export default {
   register,
   login,
   profile,
+  updateProfile,
 };

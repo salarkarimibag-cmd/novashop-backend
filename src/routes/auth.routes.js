@@ -7,6 +7,7 @@ import { authLimiter } from "../middlewares/rateLimit.middleware.js";
 import {
   registerSchema,
   loginSchema,
+  updateProfileSchema,
 } from "../validations/auth.validation.js";
 
 const router = express.Router();
@@ -26,5 +27,12 @@ router.post(
 );
 
 router.get("/profile", authMiddleware, authController.profile);
+
+router.put(
+  "/profile",
+  authMiddleware,
+  validate(updateProfileSchema),
+  authController.updateProfile,
+);
 
 export default router;

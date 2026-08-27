@@ -20,6 +20,16 @@ export const registerSchema = yup.object({
     .required("رمز عبور الزامی است"),
 });
 
+export const updateProfileSchema = yup.object({
+  name: yup.string().trim().required("نام الزامی است"),
+
+  phone: yup
+    .string()
+    .trim()
+    .matches(/^09\d{9}$/, "شماره موبایل معتبر نیست")
+    .required("شماره موبایل الزامی است"),
+});
+
 export const loginSchema = yup.object({
   phone: yup
     .string()

@@ -88,9 +88,25 @@ const getAuthenticatedUser = async (userId) => {
 // بار در همان درخواست فقط یک رفت‌وبرگشت اضافه به دیتابیس بود.
 const getProfile = async (user) => user;
 
+const updateProfile = async (userId, data) => {
+  const existingUser = await userRepository.findByPhone(data.phone);
+
+  // اگر شماره متعلق به کاربر دیگری باشد نمی‌شود آن را گرفت؛ اگر متعلق
+  // به خودِ همین کاربر باشد (یعنی شماره‌اش را عوض نکرده) مشکلی نیست
+  if (existingUser && existingUser._id.toString() !== userId.toString()) {
+    throw new AppError("این شماره قبلاً ثبت شده است", 409);
+  }
+
+  return await userRepository.updateById(userId, {
+    name: data.name,
+    phone: data.phone,
+  });
+};
+
 export default {
   register,
   login,
   getAuthenticatedUser,
   getProfile,
+  updateProfile,
 };
