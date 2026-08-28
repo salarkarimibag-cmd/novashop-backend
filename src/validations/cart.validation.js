@@ -10,6 +10,7 @@ export const addToCartSchema = yup.object({
 
   quantity: yup
     .number()
+    .typeError("تعداد باید عدد باشد.")
     .integer("تعداد باید عدد صحیح باشد")
     .min(1, "تعداد باید حداقل ۱ باشد")
     .default(1),
