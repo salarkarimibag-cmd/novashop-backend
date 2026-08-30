@@ -11,7 +11,8 @@
     "products": "node src/scripts/showProducts.js",
     "fix:address-defaults": "node src/scripts/fixAddressDefaults.js",
     "fix:cart-totals": "node src/scripts/dropStoredCartTotals.js",
-    "update:product-images": "node src/scripts/updateProductImages.js"
+    "update:product-images": "node src/scripts/updateProductImages.js",
+    "make:admin": "node src/scripts/makeAdmin.js"
   },
   "keywords": [
     "novashop",

@@ -2,12 +2,16 @@ import express from "express";
 
 import authController from "../controllers/auth.controller.js";
 import authMiddleware from "../middlewares/auth.middleware.js";
+import adminMiddleware from "../middlewares/admin.middleware.js";
 import validate from "../middlewares/validate.middleware.js";
 import { authLimiter } from "../middlewares/rateLimit.middleware.js";
 import {
   registerSchema,
   loginSchema,
   updateProfileSchema,
+  userIdParamSchema,
+  updateUserStatusSchema,
+  updateUserRoleSchema,
 } from "../validations/auth.validation.js";
 
 const router = express.Router();
@@ -33,6 +37,30 @@ router.put(
   authMiddleware,
   validate(updateProfileSchema),
   authController.updateProfile,
+);
+
+// فقط ادمین — همان الگوی per-route که product.routes.js برای
+// مسیرهای نوشتن استفاده می‌کند
+router.get("/users", authMiddleware, adminMiddleware, authController.getUsers);
+
+// ترتیب اعتبارسنجی مثل product.routes.js: اول پارامتر، بعد بدنه — تا
+// شناسه‌ی نامعتبر قبل از اعتبارسنجی بدنه رد شود
+router.patch(
+  "/users/:id/status",
+  authMiddleware,
+  adminMiddleware,
+  validate(userIdParamSchema, "params"),
+  validate(updateUserStatusSchema),
+  authController.updateUserStatus,
+);
+
+router.patch(
+  "/users/:id/role",
+  authMiddleware,
+  adminMiddleware,
+  validate(userIdParamSchema, "params"),
+  validate(updateUserRoleSchema),
+  authController.updateUserRole,
 );
 
 export default router;

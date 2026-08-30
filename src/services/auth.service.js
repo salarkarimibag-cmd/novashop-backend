@@ -5,6 +5,15 @@ import userRepository from "../repositories/user.repository.js";
 import AppError from "../utils/AppError.js";
 
 const SALT_ROUNDS = 10;
+const DEFAULT_LIMIT = 20;
+const MAX_LIMIT = 60;
+
+// عدد صحیح مثبت، وگرنه مقدار پیش‌فرض — همان قرارداد product.service.js
+const toPositiveInt = (value, fallback) => {
+  const parsed = Number(value);
+
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
+};
 
 // شکل یکسان پاسخ ثبت‌نام و ورود، تا فرانت‌اند با یک ساختار کار کند
 const buildAuthResult = (user) => ({
@@ -103,10 +112,64 @@ const updateProfile = async (userId, data) => {
   });
 };
 
+// فقط ادمین (روت پشت adminMiddleware است)، برای مدیریت کاربران
+const getUsers = async (query = {}) => {
+  const page = toPositiveInt(query.page, 1);
+  const limit = Math.min(toPositiveInt(query.limit, DEFAULT_LIMIT), MAX_LIMIT);
+
+  const { items, total } = await userRepository.findAllWithCount({
+    skip: (page - 1) * limit,
+    limit,
+  });
+
+  return {
+    users: items,
+    total,
+    page,
+    pages: Math.ceil(total / limit),
+  };
+};
+
+// هر دو تابع زیر عمداً adminId را می‌گیرند، نه فقط userId: یک ادمین
+// که خودش را غیرفعال یا از نقش ادمین خارج کند، ممکن است بلافاصله
+// دسترسی پنل را از دست بدهد و دیگر هیچ ادمینی نتواند برش گرداند —
+// همان کلاس ریسکی که removeProduct یا هر عملیات مخرب دیگر ندارد، چون
+// آنجا کاربر اجراکننده هیچ‌وقت خودِ سوژه‌ی عملیات نیست.
+const updateUserStatus = async (adminId, userId, isActive) => {
+  if (adminId.toString() === userId.toString()) {
+    throw new AppError("نمی‌توانید حساب خودتان را غیرفعال کنید", 400);
+  }
+
+  const user = await userRepository.updateById(userId, { isActive });
+
+  if (!user) {
+    throw new AppError("کاربر پیدا نشد", 404);
+  }
+
+  return user;
+};
+
+const updateUserRole = async (adminId, userId, role) => {
+  if (adminId.toString() === userId.toString()) {
+    throw new AppError("نمی‌توانید نقش خودتان را تغییر دهید", 400);
+  }
+
+  const user = await userRepository.updateById(userId, { role });
+
+  if (!user) {
+    throw new AppError("کاربر پیدا نشد", 404);
+  }
+
+  return user;
+};
+
 export default {
   register,
   login,
   getAuthenticatedUser,
   getProfile,
   updateProfile,
+  getUsers,
+  updateUserStatus,
+  updateUserRole,
 };

@@ -47,9 +47,56 @@ const updateProfile = asyncHandler(async (req, res) => {
   });
 });
 
+// GET /api/auth/users
+const getUsers = asyncHandler(async (req, res) => {
+  const { users, total, page, pages } = await authService.getUsers(req.query);
+
+  res.status(200).json({
+    success: true,
+    count: users.length,
+    total,
+    page,
+    pages,
+    users,
+  });
+});
+
+// PATCH /api/auth/users/:id/status
+const updateUserStatus = asyncHandler(async (req, res) => {
+  const user = await authService.updateUserStatus(
+    req.authenticatedUser._id,
+    req.params.id,
+    req.body.isActive,
+  );
+
+  res.status(200).json({
+    success: true,
+    message: user.isActive ? "کاربر فعال شد" : "کاربر غیرفعال شد",
+    user,
+  });
+});
+
+// PATCH /api/auth/users/:id/role
+const updateUserRole = asyncHandler(async (req, res) => {
+  const user = await authService.updateUserRole(
+    req.authenticatedUser._id,
+    req.params.id,
+    req.body.role,
+  );
+
+  res.status(200).json({
+    success: true,
+    message: "نقش کاربر بروزرسانی شد",
+    user,
+  });
+});
+
 export default {
   register,
   login,
   profile,
   updateProfile,
+  getUsers,
+  updateUserStatus,
+  updateUserRole,
 };

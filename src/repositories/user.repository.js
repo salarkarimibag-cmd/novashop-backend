@@ -21,9 +21,21 @@ const updateById = async (id, data) => {
   }).select("-password");
 };
 
+// بدون password، برای فهرست ادمین. هر دو کوئری همزمان اجرا می‌شوند،
+// نه پشت سر هم — همان الگوی productRepository.findManyWithCount
+const findAllWithCount = async ({ skip, limit }) => {
+  const [items, total] = await Promise.all([
+    User.find().select("-password").sort({ createdAt: -1 }).skip(skip).limit(limit),
+    User.countDocuments(),
+  ]);
+
+  return { items, total };
+};
+
 export default {
   create,
   findByPhone,
   findById,
   updateById,
+  findAllWithCount,
 };
