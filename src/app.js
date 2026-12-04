@@ -12,6 +12,7 @@ import cartRoutes from "./routes/cart.routes.js";
 import orderRoutes from "./routes/order.routes.js";
 import checkoutRoutes from "./routes/checkout.routes.js";
 
+import connectDB from "./config/db.js";
 import sanitizeBody from "./middlewares/sanitize.middleware.js";
 import { apiLimiter } from "./middlewares/rateLimit.middleware.js";
 import {
@@ -56,6 +57,20 @@ app.use(
 );
 
 app.use("/api", apiLimiter);
+
+// پیش از هر route که به دیتابیس نیاز دارد، از وصل بودن مطمئن می‌شویم.
+// روی سرور معمولی اتصال قبلاً در server.js برقرار شده و این فقط همان
+// Promise آماده را برمی‌گرداند؛ روی Vercel اولین درخواست اتصال را
+// می‌سازد. اگر اتصال شکست بخورد، خطا به errorHandler می‌رسد.
+app.use("/api", async (req, res, next) => {
+  try {
+    await connectDB();
+
+    next();
+  } catch (error) {
+    next(error);
+  }
+});
 
 app.get("/", (req, res) => {
   res.status(200).json({
