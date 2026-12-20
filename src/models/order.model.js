@@ -1,5 +1,31 @@
 import mongoose from "mongoose";
 
+// کپی آدرس در لحظه‌ی ثبت سفارش، نه ارجاع به سند Address.
+//
+// آدرس‌های کاربر همیشه قابل ویرایش و حذف‌اند. اگر سفارش فقط شناسه‌ی
+// آدرس را نگه دارد، ویرایش آدرس، آدرسِ همه‌ی سفارش‌های قبلی را هم
+// عوض می‌کند (سفارشی که به تهران ارسال شده ناگهان «اصفهان» نشان
+// می‌دهد) و حذفش، آدرس سفارش را خالی می‌کند. سفارش یک سند تاریخی
+// است و باید همان چیزی را نشان دهد که هنگام ثبت بوده — همان منطقی که
+// title/image/price را در items کپی می‌کند.
+//
+// فیلدها عمداً همان نام‌های Address را دارند، پس شکل order.address در
+// پاسخ API همان قبلی (آدرس populate‌شده) می‌ماند و فرانت تغییری
+// لازم ندارد. _id: false چون این یک مقدار است، نه سندی با هویت مستقل.
+const shippingAddressSchema = new mongoose.Schema(
+  {
+    fullName: { type: String, required: true },
+    phone: { type: String, required: true },
+    province: { type: String, required: true },
+    city: { type: String, required: true },
+    street: { type: String, required: true },
+    plaque: { type: String, required: true },
+    unit: { type: String, default: "" },
+    postalCode: { type: String, required: true },
+  },
+  { _id: false },
+);
+
 const orderSchema = new mongoose.Schema(
   {
     user: {
@@ -9,8 +35,7 @@ const orderSchema = new mongoose.Schema(
     },
 
     address: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: "Address",
+      type: shippingAddressSchema,
       required: true,
     },
 

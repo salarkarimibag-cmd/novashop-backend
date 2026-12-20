@@ -130,6 +130,21 @@ const snapshotCartItems = (cartItems) => {
     }));
 };
 
+// کپی فیلدهای آدرس برای ذخیره داخل سفارش (shippingAddressSchema).
+// فیلدها تک‌تک و صریح برداشته می‌شوند، نه با spread کل سند: سند
+// Address فیلدهایی مثل _id، user، isDefault و timestamps هم دارد که
+// به سفارش ربطی ندارند و نباید در هر سفارش تکرار شوند.
+const snapshotAddress = (address) => ({
+  fullName: address.fullName,
+  phone: address.phone,
+  province: address.province,
+  city: address.city,
+  street: address.street,
+  plaque: address.plaque,
+  unit: address.unit,
+  postalCode: address.postalCode,
+});
+
 const create = async (userId, data) => {
   // آدرس باید وجود داشته باشد و متعلق به همین کاربر باشد
   const address = await addressRepository.findByIdAndUser(
@@ -174,7 +189,7 @@ const create = async (userId, data) => {
     try {
       return await orderRepository.create({
         user: userId,
-        address: address._id,
+        address: snapshotAddress(address),
         items,
         subtotal,
         shippingCost,
@@ -248,7 +263,7 @@ const cancel = async (id, userId) => {
     })),
   );
 
-  return await cancelled.populate(["address", "items.product"]);
+  return await cancelled.populate("items.product");
 };
 
 export default {
