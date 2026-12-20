@@ -6,14 +6,15 @@ const create = async (data) => {
   // به‌جای یک کوئری جدا برای خواندن دوباره‌ی همین سند، خودِ سندِ
   // برگشته از create() را populate می‌کنیم — یک رفت‌وبرگشتِ کمتر به
   // دیتابیس، روی پرترددترین مسیر نوشتنِ برنامه (ثبت سفارش/checkout).
-  return await order.populate(["address", "items.product"]);
+  // address خودش داخل سفارش ذخیره شده (shippingAddressSchema)، پس
+  // populate نمی‌خواهد؛ فقط محصولات ارجاع‌اند
+  return await order.populate("items.product");
 };
 
 const findByUser = async (userId) => {
   return await Order.find({
     user: userId,
   })
-    .populate("address")
     .populate("items.product")
     .sort({
       createdAt: -1,
@@ -26,9 +27,7 @@ const findByIdAndUser = async (id, userId) => {
   return await Order.findOne({
     _id: id,
     user: userId,
-  })
-    .populate("address")
-    .populate("items.product");
+  }).populate("items.product");
 };
 
 // بعد از ارسال شدن سفارش، لغو دیگر معنا ندارد
