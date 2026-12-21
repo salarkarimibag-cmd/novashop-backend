@@ -1,5 +1,7 @@
 import mongoose from "mongoose";
 
+import { FREE_SHIPPING_THRESHOLD, getShippingCost } from "../utils/shipping.js";
+
 const cartItemSchema = new mongoose.Schema(
   {
     product: {
@@ -58,6 +60,26 @@ cartSchema.virtual("itemsCount").get(function () {
 // چون virtual در toJSON فعال است، شکل خروجی API عوض نمی‌شود.
 cartSchema.virtual("totalPrice").get(function () {
   return this.items.reduce((total, item) => total + item.price * item.quantity, 0);
+});
+
+// مبلغ‌های checkout از همین‌جا به فرانت می‌رسند، نه از یک کپی فرمول
+// در فرانت: سبد خرید همان getShippingCost را صدا می‌زند که
+// order.service.js موقع ثبت سفارش صدا می‌زند، پس payable همان
+// totalPrice سفارشی است که از این سبد ساخته می‌شود.
+//
+// برای سبد خالی هم فرمول عیناً اجرا می‌شود (shippingCost برابر نرخ
+// ثابت)؛ سبد خالی قابل سفارش نیست و فرانت برایش صفحه‌ی «سبد خالی»
+// نشان می‌دهد، پس استثنا قائل شدن فقط دو رفتار متفاوت می‌ساخت.
+cartSchema.virtual("shippingCost").get(function () {
+  return getShippingCost(this.totalPrice);
+});
+
+cartSchema.virtual("payable").get(function () {
+  return this.totalPrice + this.shippingCost;
+});
+
+cartSchema.virtual("amountToFreeShipping").get(function () {
+  return Math.max(0, FREE_SHIPPING_THRESHOLD - this.totalPrice);
 });
 
 cartSchema.set("toJSON", {
