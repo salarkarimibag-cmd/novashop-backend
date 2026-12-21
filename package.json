@@ -7,6 +7,8 @@
   "scripts": {
     "dev": "nodemon src/server.js",
     "start": "node src/server.js",
+    "test": "vitest run",
+    "test:watch": "vitest",
     "seed": "node src/scripts/seedProducts.js",
     "products": "node src/scripts/showProducts.js",
     "fix:address-defaults": "node src/scripts/fixAddressDefaults.js",
@@ -36,6 +38,9 @@
     "yup": "^1.7.1"
   },
   "devDependencies": {
-    "nodemon": "^3.1.14"
+    "mongodb-memory-server-core": "^12.1.0",
+    "nodemon": "^3.1.14",
+    "supertest": "^7.3.2",
+    "vitest": "^5.1.2"
   }
 }
