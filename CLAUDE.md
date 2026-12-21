@@ -178,4 +178,4 @@ Rate limits live in `src/middlewares/rateLimit.middleware.js`: `apiLimiter` (300
 
 Query strings need no sanitizing anyway: Express 5's default query parser is `simple`, so `?a[$ne]=1` yields the literal key `"a[$ne]"`, never a nested object. Services still normalize query params defensively (see `toList`/`toPositiveInt` in `product.service.js`), which also neutralizes duplicate-param arrays.
 
-`cookie-parser` and `multer` remain in `package.json` but are unused. Auth tokens are returned in the response body, not cookies.
+Auth tokens are returned in the response body, not cookies.
