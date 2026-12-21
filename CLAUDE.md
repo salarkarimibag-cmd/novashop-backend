@@ -16,6 +16,8 @@ The owner of this repo wrote it themselves and is **learning web development**. 
 npm install          # install dependencies
 npm run dev          # nodemon src/server.js (development)
 npm start            # node src/server.js
+npm test             # vitest run (in-memory MongoDB, never Atlas)
+npm run test:watch   # vitest in watch mode
 npm run seed         # wipe + reseed products from src/data/products.js
 npm run products     # dump products to stdout (dev helper)
                      # flags: -- --limit=5 --discounted --featured
@@ -26,9 +28,15 @@ npm run fix:cart-totals        # one-off migration: drop the stored totalPrice f
                                # flags: -- --dry-run
 ```
 
-There is no test runner, linter, or formatter configured. Any new dev-helper script belongs in `src/scripts/` with an `npm run` entry, starts with `import "dotenv/config"`, and connects through `src/config/db.js` — never with a hardcoded connection string, and never named `test-*.js` at the repo root (a future test runner would pick those up).
+There is no linter or formatter configured. Any new dev-helper script belongs in `src/scripts/` with an `npm run` entry, starts with `import "dotenv/config"`, and connects through `src/config/db.js` — never with a hardcoded connection string, and never named `test-*.js` at the repo root (a future test runner would pick those up).
 
 `npm run seed` calls `Product.deleteMany()` before inserting, so it destroys all existing product documents.
+
+### Tests
+
+Vitest + Supertest, files in `tests/**/*.test.js`. `tests/setup.js` (registered in `vitest.config.js`) gives every test file its own in-memory MongoDB (`mongodb-memory-server-core`, not `mongodb-memory-server`: the latter downloads a ~70 MB `mongod` binary in a postinstall script on every `npm install`, deploys included; `-core` downloads it on the first test run only), points `MONGODB_URI` at it, and refuses to run if that address is not `127.0.0.1`/`localhost`. This works because `app.js` never loads `.env` itself and `connectDB()` reads `MONGODB_URI` only on the first connection. Collections are emptied after each test, so tests never depend on each other's order. Tests import `app` directly; Supertest sends requests without opening a port.
+
+When fixing a bug, add a test that fails with the bug and passes with the fix, and check that it really fails by putting the bug back temporarily. A test that passes either way protects nothing. Morgan's request log appears in the test output; it writes straight to stdout, so Vitest's `silent` option cannot hide it.
 
 Requires a running MongoDB and a `.env` file (see `.env.example`): `PORT`, `MONGODB_URI`, `JWT_SECRET`, `JWT_EXPIRES_IN`, `CORS_ORIGIN` (comma-separated; empty means allow any origin, dev only), `TRUST_PROXY` (count of proxy hops; empty/0 means the app is directly exposed).
 
