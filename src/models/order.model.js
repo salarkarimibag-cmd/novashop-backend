@@ -92,7 +92,8 @@ const orderSchema = new mongoose.Schema(
     paymentMethod: {
       type: String,
       enum: ["cash", "online"],
-      default: "online",
+      // هم‌راستا با order.validation.js: بدون درگاه، پرداخت در محل
+      default: "cash",
     },
 
     paymentStatus: {
