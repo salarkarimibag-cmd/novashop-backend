@@ -4,9 +4,7 @@ import cartRepository from "../repositories/cart.repository.js";
 import productRepository from "../repositories/product.repository.js";
 import AppError from "../utils/AppError.js";
 import { effectivePrice } from "../utils/price.js";
-
-const FREE_SHIPPING_THRESHOLD = 5_000_000;
-const SHIPPING_COST = 150_000;
+import { getShippingCost } from "../utils/shipping.js";
 
 // موجودی همه محصولات را رزرو می‌کند.
 // اگر حتی یکی کم بیاورد، رزروهای موفق برگردانده می‌شوند.
@@ -177,8 +175,7 @@ const create = async (userId, data) => {
       0,
     );
 
-    const shippingCost =
-      subtotal >= FREE_SHIPPING_THRESHOLD ? 0 : SHIPPING_COST;
+    const shippingCost = getShippingCost(subtotal);
 
     const discount = 0;
     const totalPrice = subtotal + shippingCost - discount;
