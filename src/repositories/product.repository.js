@@ -62,11 +62,49 @@ const buildFilter = ({
   return filter;
 };
 
+// مرتب‌سازی‌هایی که روی یک فیلد ذخیره‌شده‌اند و find().sort() با ایندکس
+// انجامشان می‌دهد.
 const SORT_MAP = {
   newest: { createdAt: -1 },
-  price_asc: { price: 1 },
-  price_desc: { price: -1 },
   rating: { rating: -1 },
+};
+
+// مرتب‌سازی قیمت روی «قیمت نهایی» است (همان قیمتی که کاربر می‌پردازد)،
+// نه price خام: محصول ۱۰ میلیونی با تخفیف ۷ میلیون باید قبل از محصول
+// ۸ میلیونی بی‌تخفیف بیاید. این مقدار در سند ذخیره نشده و find().sort()
+// نمی‌تواند روی عبارت محاسبه‌شده مرتب کند، پس از aggregate استفاده می‌شود.
+// _id دومین کلید است تا محصولات هم‌قیمت همیشه ترتیب ثابتی داشته باشند؛
+// وگرنه یک محصول می‌تواند در دو صفحه تکرار شود یا از هر دو جا بیفتد.
+const PRICE_SORT_MAP = {
+  price_asc: { effectivePrice: 1, _id: 1 },
+  price_desc: { effectivePrice: -1, _id: 1 },
+};
+
+// همان فرمول effectivePrice در src/utils/price.js، به زبان MongoDB
+const EFFECTIVE_PRICE_EXPR = { $ifNull: ["$discountPrice", "$price"] };
+
+const findSorted = async (filter, { sort, skip = 0, limit }) => {
+  const priceSort = PRICE_SORT_MAP[sort];
+
+  if (!priceSort) {
+    return await Product.find(filter)
+      .sort(SORT_MAP[sort] ?? SORT_MAP.newest)
+      .skip(skip)
+      .limit(limit);
+  }
+
+  const docs = await Product.aggregate([
+    { $match: filter },
+    { $addFields: { effectivePrice: EFFECTIVE_PRICE_EXPR } },
+    { $sort: priceSort },
+    { $skip: skip },
+    { $limit: limit },
+    { $project: { effectivePrice: 0 } },
+  ]).allowDiskUse(true);
+
+  // aggregate آبجکت ساده برمی‌گرداند، نه سند Mongoose؛ hydrate آن‌ها را
+  // سند می‌کند تا خروجی JSON دقیقاً مثل شاخه‌ی find باشد.
+  return docs.map((doc) => Product.hydrate(doc));
 };
 
 // لیست محصولات به همراه تعداد کل (برای صفحه‌بندی)
@@ -75,11 +113,7 @@ const findManyWithCount = async (options) => {
 
   // هر دو کوئری همزمان اجرا می‌شوند، نه پشت سر هم
   const [items, total] = await Promise.all([
-    Product.find(filter)
-      .sort(SORT_MAP[options.sort] ?? SORT_MAP.newest)
-      .skip(options.skip)
-      .limit(options.limit),
-
+    findSorted(filter, options),
     Product.countDocuments(filter),
   ]);
 
@@ -94,11 +128,7 @@ const findManyWithCount = async (options) => {
 // توضیح بالا)، آن count دورریز یعنی یک full collection scan اضافه در
 // هر بار لود صفحه‌ی اول.
 const findMany = async (options) => {
-  const filter = buildFilter(options);
-
-  return await Product.find(filter)
-    .sort(SORT_MAP[options.sort] ?? SORT_MAP.newest)
-    .limit(options.limit);
+  return await findSorted(buildFilter(options), options);
 };
 
 const findById = async (id) => {

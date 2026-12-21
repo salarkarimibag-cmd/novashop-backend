@@ -96,10 +96,13 @@ productSchema.index({ category: 1 });
 // endpoint محصولات ویژه: هم فیلتر می‌کند هم با createdAt مرتب می‌کند
 productSchema.index({ isFeatured: 1, createdAt: -1 });
 
-// sort=price_asc | price_desc و sort=rating.
-// بدون این‌ها مونگو باید کل نتیجه را در حافظه مرتب کند و روی
+// sort=rating. بدون آن مونگو باید کل نتیجه را در حافظه مرتب کند و روی
 // کاتالوگ بزرگ با خطای «Sort exceeded memory limit» شکست می‌خورد.
-productSchema.index({ price: 1 });
+//
+// sort=price_asc | price_desc ایندکس ندارد: روی قیمت نهایی
+// (discountPrice ?? price) مرتب می‌شود که در سند ذخیره نشده و هیچ
+// ایندکسی نمی‌تواند پوشش دهد. aggregate در product.repository.js
+// با allowDiskUse از سقف حافظه‌ی sort عبور می‌کند.
 productSchema.index({ rating: -1 });
 
 // عمداً روی discountPrice ایندکس نساختیم: کوئری آن { $ne: null } است
