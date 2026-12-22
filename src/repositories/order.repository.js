@@ -75,11 +75,10 @@ const CANCELLABLE_STATUSES = ["pending", "processing"];
 // snapshotCartItems در CLAUDE.md آمده). سرویس خودش، بعد از برگرداندن
 // موجودی، سند را برای پاسخ به کلاینت populate می‌کند — دقیقاً همان الگویی
 // که create() با order.populate([...]) استفاده می‌کند.
-const cancel = async (id, userId) => {
+const cancelMatching = async (filter) => {
   return await Order.findOneAndUpdate(
     {
-      _id: id,
-      user: userId,
+      ...filter,
       status: { $in: CANCELLABLE_STATUSES },
     },
     {
@@ -89,6 +88,18 @@ const cancel = async (id, userId) => {
       returnDocument: "after",
     },
   );
+};
+
+// دو متد جدا، نه یک userId اختیاری: با پارامتر اختیاری، اگر روزی کسی
+// فراموش کند userId را بفرستد، شرط مالکیت بی‌صدا حذف می‌شود و هر مشتری
+// می‌تواند سفارش دیگران را لغو کند.
+const cancel = async (id, userId) => {
+  return await cancelMatching({ _id: id, user: userId });
+};
+
+// بدون شرط مالکیت، پس فقط برای مسیرهای ادمین
+const cancelAsAdmin = async (id) => {
+  return await cancelMatching({ _id: id });
 };
 
 // تغییر وضعیت توسط ادمین، به صورت اتمیک.
@@ -117,5 +128,6 @@ export default {
   findByIdAndUser,
   findById,
   cancel,
+  cancelAsAdmin,
   updateStatus,
 };

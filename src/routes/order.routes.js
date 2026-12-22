@@ -33,6 +33,15 @@ router.patch(
   orderController.cancelOrder,
 );
 
+// لغو سفارش هر کاربری، فقط ادمین. مسیر جدا از /cancel است تا آن مسیر
+// همیشه شرط مالکیت داشته باشد، حتی وقتی ادمین صدایش می‌زند.
+router.patch(
+  "/:id/admin-cancel",
+  adminMiddleware,
+  validate(orderIdParamSchema, "params"),
+  orderController.cancelOrderAsAdmin,
+);
+
 // تغییر وضعیت سفارش، فقط ادمین. اول پارامتر، بعد بدنه — همان ترتیب
 // address.routes.js
 router.patch(
