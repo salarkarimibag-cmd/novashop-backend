@@ -6,6 +6,7 @@ import validate from "../middlewares/validate.middleware.js";
 import {
   orderSchema,
   orderIdParamSchema,
+  updateOrderStatusSchema,
 } from "../validations/order.validation.js";
 
 import orderController from "../controllers/order.controller.js";
@@ -30,6 +31,16 @@ router.patch(
   "/:id/cancel",
   validate(orderIdParamSchema, "params"),
   orderController.cancelOrder,
+);
+
+// تغییر وضعیت سفارش، فقط ادمین. اول پارامتر، بعد بدنه — همان ترتیب
+// address.routes.js
+router.patch(
+  "/:id/status",
+  adminMiddleware,
+  validate(orderIdParamSchema, "params"),
+  validate(updateOrderStatusSchema),
+  orderController.updateOrderStatus,
 );
 
 // دریافت جزئیات یک سفارش

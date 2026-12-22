@@ -1,5 +1,6 @@
 import * as yup from "yup";
 
+import { REQUIRED_STATUS } from "../utils/orderStatus.js";
 import { objectId } from "./common.validation.js";
 
 // همین اسکیما برای POST /api/orders و POST /api/checkout استفاده می‌شود،
@@ -27,6 +28,17 @@ export const orderSchema = yup.object({
             : "روش پرداخت نامعتبر است.",
       });
     }),
+});
+
+// وضعیت‌هایی که ادمین می‌تواند سفارش را به آن‌ها ببرد. "pending" نقطه‌ی
+// شروع است و "cancelled" مسیر جدا دارد، پس هیچ‌کدام پذیرفته نمی‌شوند.
+// این‌که سفارش الان آماده‌ی این تغییر هست یا نه، قانون کسب‌وکار است و
+// در سرویس بررسی می‌شود.
+export const updateOrderStatusSchema = yup.object({
+  status: yup
+    .string()
+    .oneOf(Object.keys(REQUIRED_STATUS), "وضعیت سفارش نامعتبر است.")
+    .required("وضعیت سفارش الزامی است."),
 });
 
 // مسیرهایی که شناسه سفارش را از پارامتر آدرس می‌گیرند
