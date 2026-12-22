@@ -1,0 +1,299 @@
+import jwt from "jsonwebtoken";
+import request from "supertest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import app from "../src/app.js";
+import { authLimiter } from "../src/middlewares/rateLimit.middleware.js";
+import User from "../src/models/user.model.js";
+import userRepository from "../src/repositories/user.repository.js";
+import { register } from "./helpers.js";
+
+const PHONE = "09120000001";
+const OTHER_PHONE = "09120000002";
+const PASSWORD = "secret123";
+const MAX_FAILURES = 10;
+
+const signUp = (body = {}) =>
+  request(app)
+    .post("/api/auth/register")
+    .send({ name: "Customer", phone: PHONE, password: PASSWORD, ...body });
+
+const logIn = (body = {}) =>
+  request(app)
+    .post("/api/auth/login")
+    .send({ phone: PHONE, password: PASSWORD, ...body });
+
+const getProfile = (authorization) => {
+  const call = request(app).get("/api/auth/profile");
+
+  return authorization ? call.set("Authorization", authorization) : call;
+};
+
+const updateProfile = (user, body) =>
+  request(app)
+    .put("/api/auth/profile")
+    .set("Authorization", user.token)
+    .send(body);
+
+// شمارنده‌ی authLimiter در حافظه‌ی پروسه است، نه در دیتابیس، پس setup.js
+// پاکش نمی‌کند. بدون این خط، خطاهای عمدی یک تست، تست‌های بعدی را ۴۲۹
+// می‌کرد.
+beforeEach(() => authLimiter.resetKey("127.0.0.1"));
+
+afterEach(() => vi.restoreAllMocks());
+
+describe("POST /api/auth/register", () => {
+  it("creates the account and returns a token that works", async () => {
+    const response = await signUp();
+
+    expect(response.status).toBe(201);
+    expect(response.body.data.user).toEqual({
+      id: expect.any(String),
+      name: "Customer",
+      phone: PHONE,
+      role: "user",
+    });
+
+    const profile = await getProfile(`Bearer ${response.body.data.token}`);
+
+    expect(profile.status).toBe(200);
+    expect(profile.body.data._id).toBe(response.body.data.user.id);
+  });
+
+  it("stores a hash, never the password itself", async () => {
+    await signUp();
+
+    const user = await User.findOne({ phone: PHONE });
+
+    expect(user.password).toMatch(/^\$2b\$10\$/);
+    expect(user.password).not.toContain(PASSWORD);
+  });
+
+  it("ignores a role or status sent by the client", async () => {
+    const response = await signUp({ role: "admin", isActive: false });
+
+    expect(response.status).toBe(201);
+
+    const user = await User.findOne({ phone: PHONE });
+
+    expect(user.role).toBe("user");
+    expect(user.isActive).toBe(true);
+  });
+
+  it("refuses a phone that is already registered", async () => {
+    await signUp();
+
+    const response = await signUp({ name: "Someone else" });
+
+    expect(response.status).toBe(409);
+    expect(await User.countDocuments()).toBe(1);
+  });
+
+  it("creates one account when the same phone signs up concurrently", async () => {
+    const responses = await Promise.all(
+      Array.from({ length: 5 }, () => signUp()),
+    );
+
+    const statuses = responses.map((response) => response.status).sort();
+
+    expect(statuses).toEqual([201, 409, 409, 409, 409]);
+    expect(await User.countDocuments()).toBe(1);
+  });
+
+  it.each([
+    ["an invalid phone", { phone: "12345" }],
+    ["a short password", { password: "12345" }],
+    ["a blank name", { name: "   " }],
+  ])("rejects %s", async (_, body) => {
+    const response = await signUp(body);
+
+    expect(response.status).toBe(400);
+    expect(response.body.details).toHaveLength(1);
+    expect(await User.countDocuments()).toBe(0);
+  });
+});
+
+describe("POST /api/auth/login", () => {
+  beforeEach(() => signUp());
+
+  it("returns a working token and no password hash", async () => {
+    const response = await logIn();
+
+    expect(response.status).toBe(200);
+    expect(response.body.data.user).not.toHaveProperty("password");
+
+    const profile = await getProfile(`Bearer ${response.body.data.token}`);
+
+    expect(profile.status).toBe(200);
+  });
+
+  it("answers a wrong password and an unknown phone identically", async () => {
+    const wrongPassword = await logIn({ password: "wrong-password" });
+    const unknownPhone = await logIn({ phone: OTHER_PHONE });
+
+    expect(wrongPassword.status).toBe(401);
+    expect(unknownPhone.status).toBe(401);
+    expect(unknownPhone.body).toEqual(wrongPassword.body);
+  });
+
+  it("keeps spaces in the password significant", async () => {
+    await signUp({ phone: OTHER_PHONE, password: " secret123 " });
+
+    const exact = await logIn({ phone: OTHER_PHONE, password: " secret123 " });
+    const trimmed = await logIn({ phone: OTHER_PHONE, password: "secret123" });
+
+    expect(exact.status).toBe(200);
+    expect(trimmed.status).toBe(401);
+  });
+
+  it("tells a deactivated user so only when the password is right", async () => {
+    await User.updateOne({ phone: PHONE }, { isActive: false });
+
+    const rightPassword = await logIn();
+    const wrongPassword = await logIn({ password: "wrong-password" });
+
+    expect(rightPassword.status).toBe(403);
+    expect(rightPassword.body.data).toBeUndefined();
+    // اگر اینجا هم ۴۰۳ بود، مهاجم بدون دانستن رمز می‌فهمید حساب وجود دارد
+    expect(wrongPassword.status).toBe(401);
+  });
+});
+
+describe("POST /api/auth/login — rate limit", () => {
+  beforeEach(() => signUp());
+
+  it("blocks even the right password after too many failures", async () => {
+    for (let i = 0; i < MAX_FAILURES; i += 1) {
+      const response = await logIn({ password: "wrong-password" });
+
+      expect(response.status).toBe(401);
+    }
+
+    const response = await logIn();
+
+    expect(response.status).toBe(429);
+    expect(response.body.success).toBe(false);
+  });
+
+  it("does not count successful logins", async () => {
+    for (let i = 0; i < MAX_FAILURES + 1; i += 1) {
+      const response = await logIn();
+
+      expect(response.status).toBe(200);
+    }
+  });
+});
+
+describe("token check", () => {
+  let customer;
+
+  const sign = (payload = {}, options = {}, secret = process.env.JWT_SECRET) =>
+    `Bearer ${jwt.sign({ id: customer.id, role: "user", ...payload }, secret, options)}`;
+
+  beforeEach(async () => {
+    customer = await register("Customer", PHONE);
+  });
+
+  // بدون این تست، تست‌های بعدی حتی اگر sign توکن خراب بسازد هم پاس می‌شوند
+  it("accepts a token signed with our secret", async () => {
+    const response = await getProfile(sign());
+
+    expect(response.status).toBe(200);
+  });
+
+  it.each([
+    ["no token", () => undefined],
+    ["a scheme other than Bearer", () => sign().replace("Bearer", "Basic")],
+    ["a token that is not a JWT", () => "Bearer not-a-token"],
+    ["an expired token", () => sign({}, { expiresIn: -1 })],
+    ["a token signed with another secret", () => sign({}, {}, "other-secret")],
+    ["an unsigned token", () => sign({}, { algorithm: "none" }, "")],
+  ])("rejects %s", async (_, authorization) => {
+    const response = await getProfile(authorization());
+
+    expect(response.status).toBe(401);
+    expect(response.body.data).toBeUndefined();
+  });
+
+  it("issues tokens that expire after seven days", () => {
+    const { iat, exp } = jwt.decode(customer.token.replace("Bearer ", ""));
+
+    expect(exp - iat).toBe(7 * 24 * 60 * 60);
+  });
+
+  it("rejects the token of a deleted user", async () => {
+    await User.deleteOne({ _id: customer.id });
+
+    const response = await getProfile(customer.token);
+
+    expect(response.status).toBe(401);
+  });
+
+  it("reports a database failure as 500, not as a bad token", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(userRepository, "findById").mockRejectedValueOnce(
+      new Error("connection lost"),
+    );
+
+    const response = await getProfile(customer.token);
+
+    expect(response.status).toBe(500);
+    expect(JSON.stringify(response.body)).not.toContain("connection lost");
+  });
+});
+
+describe("/api/auth/profile", () => {
+  let customer;
+
+  beforeEach(async () => {
+    customer = await register("Customer", PHONE);
+  });
+
+  it("returns the user without the password hash", async () => {
+    const response = await getProfile(customer.token);
+
+    expect(response.body.data).toMatchObject({ name: "Customer", phone: PHONE });
+    expect(response.body.data).not.toHaveProperty("password");
+  });
+
+  it("updates the name while keeping the same phone", async () => {
+    const response = await updateProfile(customer, {
+      name: "New Name",
+      phone: PHONE,
+    });
+
+    expect(response.status).toBe(200);
+    expect(response.body.data).toMatchObject({ name: "New Name", phone: PHONE });
+    expect(response.body.data).not.toHaveProperty("password");
+  });
+
+  it("refuses a phone that belongs to another user", async () => {
+    await register("Other", OTHER_PHONE);
+
+    const response = await updateProfile(customer, {
+      name: "Customer",
+      phone: OTHER_PHONE,
+    });
+
+    expect(response.status).toBe(409);
+    expect((await User.findById(customer.id)).phone).toBe(PHONE);
+  });
+
+  it("ignores a role or password sent by the client", async () => {
+    const before = await User.findById(customer.id);
+
+    const response = await updateProfile(customer, {
+      name: "Customer",
+      phone: PHONE,
+      role: "admin",
+      password: "changed123",
+    });
+
+    expect(response.status).toBe(200);
+
+    const after = await User.findById(customer.id);
+
+    expect(after.role).toBe("user");
+    expect(after.password).toBe(before.password);
+  });
+});
