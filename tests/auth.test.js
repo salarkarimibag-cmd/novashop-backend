@@ -1,3 +1,4 @@
+import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
 import request from "supertest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -134,6 +135,20 @@ describe("POST /api/auth/login", () => {
     expect(wrongPassword.status).toBe(401);
     expect(unknownPhone.status).toBe(401);
     expect(unknownPhone.body).toEqual(wrongPassword.body);
+  });
+
+  // زمان واقعی اندازه گرفته نمی‌شود، چون روی سیستم شلوغ نتیجه‌اش تصادفی
+  // است. به‌جایش خودِ علت بررسی می‌شود: هر دو حالت باید یک مقایسه‌ی bcrypt
+  // با هزینه‌ی یکسان انجام دهند.
+  it("does the same bcrypt work for a wrong password and an unknown phone", async () => {
+    const compare = vi.spyOn(bcrypt, "compare");
+
+    await logIn({ password: "wrong-password" });
+    await logIn({ phone: OTHER_PHONE });
+
+    const rounds = compare.mock.calls.map(([, hash]) => bcrypt.getRounds(hash));
+
+    expect(rounds).toEqual([10, 10]);
   });
 
   it("keeps spaces in the password significant", async () => {
