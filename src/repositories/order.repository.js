@@ -108,11 +108,25 @@ const cancelAsAdmin = async (id) => {
 // لحظه سفارش را لغو کند یا ادمین دیگری زودتر جلو ببردش، شرط دیگر
 // برقرار نیست و null برمی‌گردد. با «خواندن، بررسی، نوشتن» ممکن بود
 // سفارشی که همین الان لغو شده و موجودی‌اش برگشته، «ارسال شده» شود.
-const updateStatus = async (id, { from, to }) => {
+//
+// settleCash: سفارش پرداخت در محل را هم‌زمان paid می‌کند. در همین یک
+// کوئری است، نه یک نوشتن دوم؛ وگرنه با خطای بین دو نوشتن، سفارش
+// «تحویل‌شده ولی پرداخت‌نشده» می‌ماند. مقدار به paymentMethod خود سند
+// بستگی دارد، پس $cond لازم است و آن هم فقط در update pipeline (آرایه)
+// کار می‌کند که Mongoose 9 اجازه‌ی صریح updatePipeline می‌خواهد.
+const updateStatus = async (id, { from, to, settleCash = false }) => {
+  const changes = { status: to };
+
+  if (settleCash) {
+    changes.paymentStatus = {
+      $cond: [{ $eq: ["$paymentMethod", "cash"] }, "paid", "$paymentStatus"],
+    };
+  }
+
   return await Order.findOneAndUpdate(
     { _id: id, status: from },
-    { $set: { status: to } },
-    { returnDocument: "after" },
+    [{ $set: changes }],
+    { returnDocument: "after", updatePipeline: true },
   ).populate("user", "name phone");
 };
 

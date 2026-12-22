@@ -335,10 +335,14 @@ const explainStatusFailure = async (id, status) => {
 };
 
 // فقط ادمین (روت پشت adminMiddleware است): سفارش را یک مرحله جلو می‌برد.
+//
+// در پرداخت در محل، پول هنگام تحویل گرفته می‌شود، پس ثبت تحویل یعنی
+// سفارش پرداخت شده است.
 const updateStatus = async (id, status) => {
   const order = await orderRepository.updateStatus(id, {
     from: REQUIRED_STATUS[status],
     to: status,
+    settleCash: status === "delivered",
   });
 
   return order ?? (await explainStatusFailure(id, status));
