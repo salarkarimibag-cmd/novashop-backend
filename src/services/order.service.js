@@ -250,9 +250,10 @@ const create = async (userId, data) => {
 
 // چرا لغو ناموفق بوده را مشخص می‌کند.
 // فقط در مسیر خطا صدا زده می‌شود، پس هزینه‌اش روی لغو موفق صفر است.
-const explainCancelFailure = async (id, userId) => {
-  const order = await orderRepository.findByIdAndUser(id, userId);
-
+//
+// order سفارشی است که فراخواننده اجازه‌ی دیدنش را دارد: مسیر مشتری آن را
+// با شرط مالکیت می‌خواند و مسیر ادمین بدون آن.
+const explainCancelFailure = (order) => {
   // پیام «یافت نشد» برای سفارش کاربر دیگر هم همین است، تا کسی نتواند
   // با فرستادن شناسه‌های تصادفی بفهمد کدام سفارش‌ها واقعی‌اند
   if (!order) {
@@ -266,13 +267,9 @@ const explainCancelFailure = async (id, userId) => {
   throw new AppError("سفارش در این مرحله دیگر قابل لغو نیست.", 400);
 };
 
-const cancel = async (id, userId) => {
-  const cancelled = await orderRepository.cancel(id, userId);
-
-  if (!cancelled) {
-    return await explainCancelFailure(id, userId);
-  }
-
+// موجودی سفارشی را که همین الان لغو شده برمی‌گرداند؛ لغو مشتری و لغو
+// ادمین هر دو از همین‌جا می‌گذرند.
+const releaseCancelledStock = async (cancelled) => {
   // فقط درخواستی که واقعاً وضعیت را عوض کرد به اینجا می‌رسد، پس
   // موجودی دقیقاً یک بار برمی‌گردد — حتی اگر کاربر همزمان چند بار
   // دکمه لغو را بزند.
@@ -288,8 +285,35 @@ const cancel = async (id, userId) => {
       quantity: item.quantity,
     })),
   );
+};
+
+const cancel = async (id, userId) => {
+  const cancelled = await orderRepository.cancel(id, userId);
+
+  if (!cancelled) {
+    return explainCancelFailure(
+      await orderRepository.findByIdAndUser(id, userId),
+    );
+  }
+
+  await releaseCancelledStock(cancelled);
 
   return await cancelled.populate("items.product");
+};
+
+// فقط ادمین (روت پشت adminMiddleware است): لغو سفارش هر کاربری، با همان
+// محدودیت مشتری. سفارش ارسال‌شده در انبار نیست، پس لغوش موجودی را
+// اشتباه بالا می‌برد؛ مرجوعی فرایند جداگانه‌ای می‌خواهد.
+const cancelAsAdmin = async (id) => {
+  const cancelled = await orderRepository.cancelAsAdmin(id);
+
+  if (!cancelled) {
+    return explainCancelFailure(await orderRepository.findById(id));
+  }
+
+  await releaseCancelledStock(cancelled);
+
+  return await cancelled.populate("user", "name phone");
 };
 
 // چرا تغییر وضعیت ناموفق بوده را مشخص می‌کند (فقط در مسیر خطا).
@@ -326,5 +350,6 @@ export default {
   getById,
   create,
   cancel,
+  cancelAsAdmin,
   updateStatus,
 };

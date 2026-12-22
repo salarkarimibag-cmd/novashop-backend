@@ -60,6 +60,17 @@ const cancelOrder = asyncHandler(async (req, res) => {
   });
 });
 
+// PATCH /api/orders/:id/admin-cancel (ادمین)
+const cancelOrderAsAdmin = asyncHandler(async (req, res) => {
+  const order = await orderService.cancelAsAdmin(req.params.id);
+
+  res.status(200).json({
+    success: true,
+    message: "سفارش لغو شد و موجودی محصولات برگشت.",
+    order,
+  });
+});
+
 // PATCH /api/orders/:id/status (ادمین)
 const updateOrderStatus = asyncHandler(async (req, res) => {
   const order = await orderService.updateStatus(req.params.id, req.body.status);
@@ -77,5 +88,6 @@ export default {
   getAllOrders,
   getOrderById,
   cancelOrder,
+  cancelOrderAsAdmin,
   updateOrderStatus,
 };
