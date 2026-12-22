@@ -16,7 +16,7 @@ The owner of this repo wrote it themselves and is **learning web development**. 
 npm install          # install dependencies
 npm run dev          # nodemon src/server.js (development)
 npm start            # node src/server.js
-npm test             # vitest run (in-memory MongoDB, never Atlas)
+npm test             # all tests once (in-memory MongoDB, never Atlas)
 npm run test:watch   # vitest in watch mode
 npm run seed         # wipe + reseed products from src/data/products.js
 npm run products     # dump products to stdout (dev helper)
@@ -35,6 +35,8 @@ There is no linter or formatter configured. Any new dev-helper script belongs in
 ### Tests
 
 Vitest + Supertest, files in `tests/**/*.test.js`. `tests/setup.js` (registered in `vitest.config.js`) gives every test file its own in-memory MongoDB (`mongodb-memory-server-core`, not `mongodb-memory-server`: the latter downloads a ~70 MB `mongod` binary in a postinstall script on every `npm install`, deploys included; `-core` downloads it on the first test run only), points `MONGODB_URI` at it, and refuses to run if that address is not `127.0.0.1`/`localhost`. This works because `app.js` never loads `.env` itself and `connectDB()` reads `MONGODB_URI` only on the first connection. Collections are emptied after each test, so tests never depend on each other's order. Tests import `app` directly; Supertest sends requests without opening a port.
+
+Run tests through `npm test`, not `npx vitest`. The npm scripts go through `tests/runVitest.js`, which loads Vitest with an uppercase drive letter. Started from `c:\...` (as VS Code terminals often are), Vitest itself loads from `c:/` while test files import it from `C:/`; Node caches those as two modules, and every file fails with "Vitest failed to find the runner". Setting `root` in the config does not help: what matters is the path Vitest is loaded from. The launcher is not in `src/scripts/` and does not import `dotenv/config`, so tests never see the real `MONGODB_URI`. To run one file: `npm test -- tests/shipping.test.js`.
 
 When fixing a bug, add a test that fails with the bug and passes with the fix, and check that it really fails by putting the bug back temporarily. A test that passes either way protects nothing. Morgan's request log appears in the test output; it writes straight to stdout, so Vitest's `silent` option cannot hide it.
 

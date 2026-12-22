@@ -7,8 +7,8 @@
   "scripts": {
     "dev": "nodemon src/server.js",
     "start": "node src/server.js",
-    "test": "vitest run",
-    "test:watch": "vitest",
+    "test": "node tests/runVitest.js run",
+    "test:watch": "node tests/runVitest.js watch",
     "seed": "node src/scripts/seedProducts.js",
     "products": "node src/scripts/showProducts.js",
     "fix:address-defaults": "node src/scripts/fixAddressDefaults.js",
