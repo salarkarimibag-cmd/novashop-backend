@@ -92,7 +92,9 @@ Response shapes are still inconsistent: most modules return `{ success, message,
 
 The per-request lookup is deliberate. A token is a fixed snapshot valid for 7 days, so a token-only check means deactivating a user (or demoting an admin) does nothing until it expires — `isActive` would be a field that looks like a kill switch but isn't one. The cost is one indexed `findById` per authenticated request; the alternative (short-lived access tokens plus a refresh endpoint) is the real fix if that ever becomes a bottleneck. `getAuthenticatedUser` throws 401 when the user row is gone and 403 when `isActive` is false.
 
-`loginUser` checks `isActive` **after** verifying the password, not before — checking first would tell an attacker that a phone number has an account without knowing its password.
+`login` checks `isActive` **after** verifying the password, not before — checking first would tell an attacker that a phone number has an account without knowing its password.
+
+For the same reason `login` always runs `bcrypt.compare`, against `DUMMY_HASH` when the phone is unknown. Returning early there gave the same message but answered in about 6 ms instead of 66 ms (measured locally), so the response time revealed which phones have an account. `DUMMY_HASH` is generated at startup with `SALT_ROUNDS`, not hardcoded, so its cost cannot drift from the real hashes. Do not add an early `return` or `throw` before the comparison.
 
 Verifying the token and loading the user sit in **separate `try` blocks**: one `try` around both would report a database outage as "invalid token".
 

@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import bcrypt from "bcrypt";
 
 import jwtService from "./jwt.service.js";
@@ -6,6 +8,12 @@ import AppError from "../utils/AppError.js";
 import { toPositiveInt } from "../utils/query.js";
 
 const SALT_ROUNDS = 10;
+
+// هش یک مقدار تصادفی که هیچ‌کس رمزش را نمی‌داند. ورود با شماره‌ی ناشناس
+// با این مقایسه می‌شود تا به اندازه‌ی «رمز اشتباه» طول بکشد. اینجا ساخته
+// می‌شود، نه به شکل یک رشته‌ی ثابت، تا هزینه‌اش همیشه با SALT_ROUNDS یکی باشد.
+const DUMMY_HASH = bcrypt.hashSync(randomUUID(), SALT_ROUNDS);
+
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 60;
 
@@ -44,14 +52,11 @@ const login = async (phone, password) => {
   const user = await userRepository.findByPhone(phone);
 
   // پیام «کاربر پیدا نشد» و «رمز اشتباه» عمداً یکسان است تا مهاجم
-  // نتواند بفهمد کدام شماره‌ها در سایت ثبت‌نام کرده‌اند
-  if (!user) {
-    throw new AppError("شماره موبایل یا رمز عبور اشتباه است", 401);
-  }
+  // نتواند بفهمد کدام شماره‌ها در سایت ثبت‌نام کرده‌اند. زمان پاسخ هم باید
+  // یکسان باشد، پس bcrypt.compare حتی وقتی کاربری پیدا نشده اجرا می‌شود
+  const isMatch = await bcrypt.compare(password, user?.password ?? DUMMY_HASH);
 
-  const isMatch = await bcrypt.compare(password, user.password);
-
-  if (!isMatch) {
+  if (!user || !isMatch) {
     throw new AppError("شماره موبایل یا رمز عبور اشتباه است", 401);
   }
 
