@@ -1,17 +1,11 @@
 import productRepository from "../repositories/product.repository.js";
 import AppError from "../utils/AppError.js";
+import { toPositiveInt } from "../utils/query.js";
 import { generateSlug } from "../utils/slug.js";
 
 const DEFAULT_LIMIT = 12;
 const MAX_LIMIT = 60;
 const ALLOWED_SORTS = ["newest", "price_asc", "price_desc", "rating"];
-
-// عدد صحیح مثبت، وگرنه مقدار پیش‌فرض
-const toPositiveInt = (value, fallback) => {
-  const parsed = Number(value);
-
-  return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
-};
 
 // عدد غیرمنفی، وگرنه undefined (یعنی فیلتر اعمال نشود)
 const toPrice = (value) => {

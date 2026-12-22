@@ -3,17 +3,11 @@ import bcrypt from "bcrypt";
 import jwtService from "./jwt.service.js";
 import userRepository from "../repositories/user.repository.js";
 import AppError from "../utils/AppError.js";
+import { toPositiveInt } from "../utils/query.js";
 
 const SALT_ROUNDS = 10;
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 60;
-
-// عدد صحیح مثبت، وگرنه مقدار پیش‌فرض — همان قرارداد product.service.js
-const toPositiveInt = (value, fallback) => {
-  const parsed = Number(value);
-
-  return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
-};
 
 // شکل یکسان پاسخ ثبت‌نام و ورود، تا فرانت‌اند با یک ساختار کار کند
 const buildAuthResult = (user) => ({

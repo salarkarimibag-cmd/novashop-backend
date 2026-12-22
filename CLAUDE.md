@@ -50,7 +50,7 @@ Express 5 + Mongoose, ESM only (`"type": "module"` — every relative import nee
 
 ### Indexes and shutdown
 
-Indexes are declared next to each schema (`schema.index(...)`) and built by Mongoose on connect. `Order` has `{ user: 1, createdAt: -1 }` (its only query filters by user and sorts by date, so one compound index covers both). `Address` has `{ user: 1 }` only — the `{ isDefault: -1, createdAt: -1 }` sort is left to an in-memory sort because a user has a handful of addresses. `Product` has `{ createdAt: -1 }`, `{ brand: 1 }`, `{ category: 1 }`, `{ isFeatured: 1, createdAt: -1 }`, `{ rating: -1 }` — it is read-heavy (only the seed script writes), and without the sort indexes a large catalog fails outright with "Sort exceeded memory limit". There is deliberately **no** index on `discountPrice`: the query is `{ $ne: null }` and MongoDB cannot use an index effectively for a negation. Nor on `price`: the price sorts order by the computed effective price, which no index can cover (see Products). `Cart.user`, `User.phone`, and `Product.slug` are indexed as a side effect of `unique: true`.
+Indexes are declared next to each schema (`schema.index(...)`) and built by Mongoose on connect. `Order` has `{ user: 1, createdAt: -1 }` for a user's own list (one compound index covers the filter and the sort), plus `{ createdAt: -1, _id: -1 }` and `{ status: 1, createdAt: -1, _id: -1 }` for the admin list, without and with its status filter. `Address` has `{ user: 1 }` only — the `{ isDefault: -1, createdAt: -1 }` sort is left to an in-memory sort because a user has a handful of addresses. `Product` has `{ createdAt: -1 }`, `{ brand: 1 }`, `{ category: 1 }`, `{ isFeatured: 1, createdAt: -1 }`, `{ rating: -1 }` — it is read-heavy (only the seed script writes), and without the sort indexes a large catalog fails outright with "Sort exceeded memory limit". There is deliberately **no** index on `discountPrice`: the query is `{ $ne: null }` and MongoDB cannot use an index effectively for a negation. Nor on `price`: the price sorts order by the computed effective price, which no index can cover (see Products). `Cart.user`, `User.phone`, and `Product.slug` are indexed as a side effect of `unique: true`.
 
 `server.js` registers `SIGTERM`/`SIGINT` (stop accepting connections, drain in-flight requests, close Mongoose, exit 0, with a 10s `unref`'d force-exit timer) and `unhandledRejection` (same drain, exit 1). `uncaughtException` skips the drain and exits immediately — after one, process state can no longer be trusted, so continuing risks writing corrupt data; restarting is the process manager's job.
 
@@ -96,7 +96,7 @@ The per-request lookup is deliberate. A token is a fixed snapshot valid for 7 da
 
 Verifying the token and loading the user sit in **separate `try` blocks**: one `try` around both would report a database outage as "invalid token".
 
-Route-level protection: `/api/auth` and `/api/products` (read endpoints) are public; addresses, cart, orders, and checkout apply `router.use(authMiddleware)` (or per-route for checkout). Product write endpoints (`POST/PUT/DELETE /api/products`) are the one place with a role guard: `src/middlewares/admin.middleware.js` checks `req.user.role === "admin"` and is applied per-route, after `authMiddleware`, the same way checkout applies auth per-route rather than with `router.use`. It re-reads `req.user` the same way `authMiddleware` does — a role change (e.g. an admin demoting another admin) takes effect on the demoted user's very next request, not after their token expires.
+Route-level protection: `/api/auth` and `/api/products` (read endpoints) are public; addresses, cart, orders, and checkout apply `router.use(authMiddleware)` (or per-route for checkout). Admin-only endpoints are product writes (`POST/PUT/DELETE /api/products`), user management (`/api/auth/users*`) and the all-orders list (`GET /api/orders/admin`). Their role guard, `src/middlewares/admin.middleware.js`, checks `req.user.role === "admin"` and is applied per-route, after `authMiddleware`, the same way checkout applies auth per-route rather than with `router.use`. It re-reads `req.user` the same way `authMiddleware` does — a role change (e.g. an admin demoting another admin) takes effect on the demoted user's very next request, not after their token expires.
 
 ### Cart / order / checkout flow
 
@@ -145,6 +145,8 @@ Unlike `loadCart`, `orderService.create()` deliberately **does not** prune an it
 
 `PATCH /:id/cancel` is registered **before** `GET /:id` in `order.routes.js`, matching the literal-before-`:id` rule the product routes follow.
 
+`GET /api/orders/admin` lists every user's orders, newest first, for admins. It takes `status` (one of `ORDER_STATUSES` in `src/utils/orderStatus.js`, which the model's enum also uses), `page` and `limit` (default 20, capped at 60); invalid values fall back to the default, so an unknown `status` means no filter. It returns `{ success, count, total, page, pages, orders }`, like `GET /api/auth/users`. `user` is populated with `name phone` only: a bare `populate("user")` would put the password hash in the response. It is also registered before `GET /:id`.
+
 Cancelling does not touch `paymentStatus`; the enum has no `refunded` state and there is no payment integration yet, so a paid order that is cancelled still reads `paid`.
 
 ### Addresses
@@ -186,6 +188,6 @@ Rate limits live in `src/middlewares/rateLimit.middleware.js`: `apiLimiter` (300
 - `express-mongo-sanitize@2` assigns to `req.query` and throws `TypeError: Cannot set property query of #<IncomingMessage> which has only a getter` — every request 500s. Replaced by `src/middlewares/sanitize.middleware.js`, which strips keys matching `/^\$|\./` from `req.body` only.
 - `hpp` silently does nothing to `req.query` (it returns 200 but duplicate params survive) — security theatre.
 
-Query strings need no sanitizing anyway: Express 5's default query parser is `simple`, so `?a[$ne]=1` yields the literal key `"a[$ne]"`, never a nested object. Services still normalize query params defensively (see `toList`/`toPositiveInt` in `product.service.js`), which also neutralizes duplicate-param arrays.
+Query strings need no sanitizing anyway: Express 5's default query parser is `simple`, so `?a[$ne]=1` yields the literal key `"a[$ne]"`, never a nested object. Services still normalize query params defensively (see `toList` in `product.service.js` and the shared `toPositiveInt` in `src/utils/query.js`), which also neutralizes duplicate-param arrays.
 
 Auth tokens are returned in the response body, not cookies.
