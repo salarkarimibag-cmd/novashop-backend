@@ -3,7 +3,7 @@ import addressRepository from "../repositories/address.repository.js";
 import cartRepository from "../repositories/cart.repository.js";
 import productRepository from "../repositories/product.repository.js";
 import AppError from "../utils/AppError.js";
-import { ORDER_STATUSES } from "../utils/orderStatus.js";
+import { ORDER_STATUSES, REQUIRED_STATUS } from "../utils/orderStatus.js";
 import { effectivePrice } from "../utils/price.js";
 import { toPositiveInt } from "../utils/query.js";
 import { getShippingCost } from "../utils/shipping.js";
@@ -292,10 +292,39 @@ const cancel = async (id, userId) => {
   return await cancelled.populate("items.product");
 };
 
+// چرا تغییر وضعیت ناموفق بوده را مشخص می‌کند (فقط در مسیر خطا).
+const explainStatusFailure = async (id, status) => {
+  const order = await orderRepository.findById(id);
+
+  if (!order) {
+    throw new AppError("سفارش مورد نظر یافت نشد.", 404);
+  }
+
+  if (order.status === status) {
+    throw new AppError("سفارش از قبل در همین وضعیت است.", 400);
+  }
+
+  throw new AppError(
+    "تغییر سفارش از وضعیت فعلی به این وضعیت مجاز نیست.",
+    400,
+  );
+};
+
+// فقط ادمین (روت پشت adminMiddleware است): سفارش را یک مرحله جلو می‌برد.
+const updateStatus = async (id, status) => {
+  const order = await orderRepository.updateStatus(id, {
+    from: REQUIRED_STATUS[status],
+    to: status,
+  });
+
+  return order ?? (await explainStatusFailure(id, status));
+};
+
 export default {
   getAll,
   getAllForAdmin,
   getById,
   create,
   cancel,
+  updateStatus,
 };

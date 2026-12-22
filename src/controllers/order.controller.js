@@ -60,10 +60,22 @@ const cancelOrder = asyncHandler(async (req, res) => {
   });
 });
 
+// PATCH /api/orders/:id/status (ادمین)
+const updateOrderStatus = asyncHandler(async (req, res) => {
+  const order = await orderService.updateStatus(req.params.id, req.body.status);
+
+  res.status(200).json({
+    success: true,
+    message: "وضعیت سفارش بروزرسانی شد",
+    order,
+  });
+});
+
 export default {
   createOrder,
   getOrders,
   getAllOrders,
   getOrderById,
   cancelOrder,
+  updateOrderStatus,
 };

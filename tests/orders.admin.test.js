@@ -1,48 +1,12 @@
-import mongoose from "mongoose";
 import request from "supertest";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import app from "../src/app.js";
-import Order from "../src/models/order.model.js";
 import User from "../src/models/user.model.js";
+import { createOrder, register } from "./helpers.js";
 
 let admin;
 let customer;
-
-const register = async (name, phone) => {
-  const response = await request(app)
-    .post("/api/auth/register")
-    .send({ name, phone, password: "secret123" });
-
-  const { token, user } = response.body.data;
-
-  return { id: user.id, token: `Bearer ${token}` };
-};
-
-const createOrder = (user, overrides = {}) =>
-  Order.create({
-    user: user.id,
-    address: {
-      fullName: "Test User",
-      phone: "09120000000",
-      province: "Tehran",
-      city: "Tehran",
-      street: "Test Street",
-      plaque: "1",
-      postalCode: "1234567890",
-    },
-    items: [
-      {
-        product: new mongoose.Types.ObjectId(),
-        title: "Product",
-        price: 1_000_000,
-        quantity: 1,
-      },
-    ],
-    subtotal: 1_000_000,
-    totalPrice: 1_000_000,
-    ...overrides,
-  });
 
 const listOrders = (query = {}, user = admin) =>
   request(app)

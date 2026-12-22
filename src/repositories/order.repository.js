@@ -91,10 +91,31 @@ const cancel = async (id, userId) => {
   );
 };
 
+// تغییر وضعیت توسط ادمین، به صورت اتمیک.
+//
+// وضعیت فعلی (from) داخل خود کوئری است، مثل cancel: اگر مشتری در همین
+// لحظه سفارش را لغو کند یا ادمین دیگری زودتر جلو ببردش، شرط دیگر
+// برقرار نیست و null برمی‌گردد. با «خواندن، بررسی، نوشتن» ممکن بود
+// سفارشی که همین الان لغو شده و موجودی‌اش برگشته، «ارسال شده» شود.
+const updateStatus = async (id, { from, to }) => {
+  return await Order.findOneAndUpdate(
+    { _id: id, status: from },
+    { $set: { status: to } },
+    { returnDocument: "after" },
+  ).populate("user", "name phone");
+};
+
+// بدون شرط کاربر، پس فقط برای مسیرهای ادمین
+const findById = async (id) => {
+  return await Order.findById(id);
+};
+
 export default {
   create,
   findByUser,
   findAllWithCount,
   findByIdAndUser,
+  findById,
   cancel,
+  updateStatus,
 };
