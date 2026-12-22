@@ -1,5 +1,7 @@
 import mongoose from "mongoose";
 
+import { ORDER_STATUSES } from "../utils/orderStatus.js";
+
 // کپی آدرس در لحظه‌ی ثبت سفارش، نه ارجاع به سند Address.
 //
 // آدرس‌های کاربر همیشه قابل ویرایش و حذف‌اند. اگر سفارش فقط شناسه‌ی
@@ -104,7 +106,7 @@ const orderSchema = new mongoose.Schema(
 
     status: {
       type: String,
-      enum: ["pending", "processing", "shipped", "delivered", "cancelled"],
+      enum: ORDER_STATUSES,
       default: "pending",
     },
   },
@@ -113,12 +115,18 @@ const orderSchema = new mongoose.Schema(
   },
 );
 
-// تنها کوئری سفارش‌ها همیشه بر اساس کاربر است و همیشه با
-// createdAt نزولی مرتب می‌شود (orderRepository.findByUser).
+// فهرست سفارش‌های یک کاربر همیشه با createdAt نزولی مرتب می‌شود
+// (orderRepository.findByUser).
 // ایندکس ترکیبی هر دو کار را با هم پوشش می‌دهد: هم فیلتر کاربر،
 // هم مرتب‌سازی — بدون آن مونگو باید همه سفارش‌های سایت را بخواند
 // و بعد در حافظه مرتب کند.
 orderSchema.index({ user: 1, createdAt: -1 });
+
+// فهرست ادمین (orderRepository.findAllWithCount) روی کل سفارش‌هاست، پس
+// ایندکس بالا که با user شروع می‌شود کمکی به آن نمی‌کند: یکی برای همه‌ی
+// سفارش‌ها و یکی برای فیلتر وضعیت. _id بخشی از کلید مرتب‌سازی است.
+orderSchema.index({ createdAt: -1, _id: -1 });
+orderSchema.index({ status: 1, createdAt: -1, _id: -1 });
 
 const Order = mongoose.model("Order", orderSchema);
 

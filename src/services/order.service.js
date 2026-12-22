@@ -3,8 +3,13 @@ import addressRepository from "../repositories/address.repository.js";
 import cartRepository from "../repositories/cart.repository.js";
 import productRepository from "../repositories/product.repository.js";
 import AppError from "../utils/AppError.js";
+import { ORDER_STATUSES } from "../utils/orderStatus.js";
 import { effectivePrice } from "../utils/price.js";
+import { toPositiveInt } from "../utils/query.js";
 import { getShippingCost } from "../utils/shipping.js";
+
+const DEFAULT_LIMIT = 20;
+const MAX_LIMIT = 60;
 
 // موجودی همه محصولات را رزرو می‌کند.
 // اگر حتی یکی کم بیاورد، رزروهای موفق برگردانده می‌شوند.
@@ -69,6 +74,30 @@ const releaseStock = async (items) => {
 
 const getAll = async (userId) => {
   return await orderRepository.findByUser(userId);
+};
+
+// فقط ادمین (روت پشت adminMiddleware است): سفارش‌های همه‌ی کاربران.
+// مقدار نامعتبر در query خطا نمی‌دهد و به پیش‌فرض برمی‌گردد، مثل فهرست
+// محصولات؛ status ناشناخته یعنی بدون فیلتر.
+const getAllForAdmin = async (query = {}) => {
+  const page = toPositiveInt(query.page, 1);
+  const limit = Math.min(toPositiveInt(query.limit, DEFAULT_LIMIT), MAX_LIMIT);
+  const status = ORDER_STATUSES.includes(query.status)
+    ? query.status
+    : undefined;
+
+  const { items, total } = await orderRepository.findAllWithCount({
+    status,
+    skip: (page - 1) * limit,
+    limit,
+  });
+
+  return {
+    orders: items,
+    total,
+    page,
+    pages: Math.ceil(total / limit),
+  };
 };
 
 const getById = async (id, userId) => {
@@ -265,6 +294,7 @@ const cancel = async (id, userId) => {
 
 export default {
   getAll,
+  getAllForAdmin,
   getById,
   create,
   cancel,

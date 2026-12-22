@@ -23,6 +23,22 @@ const getOrders = asyncHandler(async (req, res) => {
   });
 });
 
+// GET /api/orders/admin (ادمین)
+const getAllOrders = asyncHandler(async (req, res) => {
+  const { orders, total, page, pages } = await orderService.getAllForAdmin(
+    req.query,
+  );
+
+  res.status(200).json({
+    success: true,
+    count: orders.length,
+    total,
+    page,
+    pages,
+    orders,
+  });
+});
+
 // GET /api/orders/:id
 const getOrderById = asyncHandler(async (req, res) => {
   const order = await orderService.getById(req.params.id, req.user.id);
@@ -47,6 +63,7 @@ const cancelOrder = asyncHandler(async (req, res) => {
 export default {
   createOrder,
   getOrders,
+  getAllOrders,
   getOrderById,
   cancelOrder,
 };

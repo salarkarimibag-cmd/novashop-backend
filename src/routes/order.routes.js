@@ -1,6 +1,7 @@
 import express from "express";
 
 import authMiddleware from "../middlewares/auth.middleware.js";
+import adminMiddleware from "../middlewares/admin.middleware.js";
 import validate from "../middlewares/validate.middleware.js";
 import {
   orderSchema,
@@ -19,6 +20,10 @@ router.post("/", validate(orderSchema), orderController.createOrder);
 
 // دریافت لیست سفارش‌های کاربر
 router.get("/", orderController.getOrders);
+
+// سفارش‌های همه‌ی کاربران، فقط ادمین. باید قبل از /:id بیاید، وگرنه
+// Express کلمه‌ی admin را شناسه‌ی سفارش می‌گیرد و ۴۰۰ برمی‌گرداند.
+router.get("/admin", adminMiddleware, orderController.getAllOrders);
 
 // لغو سفارش — قبل از /:id بیاید تا با آن تداخل نکند
 router.patch(

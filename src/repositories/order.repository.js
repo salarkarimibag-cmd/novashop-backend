@@ -21,6 +21,29 @@ const findByUser = async (userId) => {
     });
 };
 
+// فهرست همه‌ی سفارش‌ها برای ادمین، همراه تعداد کل (برای صفحه‌بندی).
+//
+// از کاربر فقط نام و شماره populate می‌شود؛ بدون این محدودیت، هش رمز
+// عبور هم داخل هر سفارش به پاسخ می‌رفت. items.product عمداً populate
+// نمی‌شود: عنوان، تصویر و قیمت از قبل داخل خود سفارش کپی شده‌اند.
+//
+// _id کلید دوم مرتب‌سازی است تا سفارش‌هایی با createdAt یکسان ترتیب
+// ثابتی داشته باشند و بین دو صفحه تکرار یا گم نشوند.
+const findAllWithCount = async ({ status, skip, limit }) => {
+  const filter = status ? { status } : {};
+
+  const [items, total] = await Promise.all([
+    Order.find(filter)
+      .populate("user", "name phone")
+      .sort({ createdAt: -1, _id: -1 })
+      .skip(skip)
+      .limit(limit),
+    Order.countDocuments(filter),
+  ]);
+
+  return { items, total };
+};
+
 // همیشه همراه با userId، تا سفارش یک کاربر برای کاربر دیگر
 // قابل خواندن نباشد
 const findByIdAndUser = async (id, userId) => {
@@ -71,6 +94,7 @@ const cancel = async (id, userId) => {
 export default {
   create,
   findByUser,
+  findAllWithCount,
   findByIdAndUser,
   cancel,
 };
