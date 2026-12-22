@@ -105,6 +105,67 @@ describe("PATCH /api/orders/:id/status — transitions", () => {
   });
 });
 
+describe("PATCH /api/orders/:id/status — payment", () => {
+  it("marks a cash order as paid on delivery", async () => {
+    const order = await createOrder(customer, { status: "shipped" });
+
+    const response = await setStatus(order.id, "delivered");
+
+    expect(response.body.order.paymentStatus).toBe("paid");
+    expect((await Order.findById(order.id)).paymentStatus).toBe("paid");
+  });
+
+  it.each([
+    ["pending", "processing"],
+    ["processing", "shipped"],
+  ])("leaves a cash order unpaid from %s to %s", async (from, to) => {
+    const order = await createOrder(customer, { status: from });
+
+    const response = await setStatus(order.id, to);
+
+    expect(response.body.order.paymentStatus).toBe("pending");
+  });
+
+  // تحویل، پرداخت آنلاینِ انجام‌نشده را پرداخت‌شده نمی‌کند
+  it.each(["pending", "failed", "paid"])(
+    "keeps an online order's %s payment status on delivery",
+    async (paymentStatus) => {
+      const order = await createOrder(customer, {
+        status: "shipped",
+        paymentMethod: "online",
+        paymentStatus,
+      });
+
+      const response = await setStatus(order.id, "delivered");
+
+      expect(response.body.order).toMatchObject({
+        status: "delivered",
+        paymentStatus,
+      });
+    },
+  );
+
+  it("does not mark an order as paid when the delivery is refused", async () => {
+    const order = await createOrder(customer, { status: "cancelled" });
+
+    await setStatus(order.id, "delivered");
+
+    expect((await Order.findById(order.id)).paymentStatus).toBe("pending");
+  });
+
+  // pipeline از مسیر دیگری در Mongoose می‌گذرد؛ timestamps باید کار کند
+  it("still updates updatedAt", async () => {
+    const order = await createOrder(customer, { status: "shipped" });
+
+    await setStatus(order.id, "delivered");
+
+    const { updatedAt } = await Order.findById(order.id);
+
+    expect(updatedAt).toBeInstanceOf(Date);
+    expect(updatedAt.getTime()).toBeGreaterThan(order.updatedAt.getTime());
+  });
+});
+
 describe("PATCH /api/orders/:id/status — concurrency", () => {
   it("lets exactly one of several identical requests through", async () => {
     const order = await createOrder(customer);
