@@ -5,6 +5,7 @@ import bcrypt from "bcrypt";
 import jwtService from "./jwt.service.js";
 import userRepository from "../repositories/user.repository.js";
 import AppError from "../utils/AppError.js";
+import { isDuplicateKeyError } from "../utils/mongoErrors.js";
 import { toPositiveInt } from "../utils/query.js";
 
 const SALT_ROUNDS = 10;
@@ -16,6 +17,16 @@ const DUMMY_HASH = bcrypt.hashSync(randomUUID(), SALT_ROUNDS);
 
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 60;
+
+const phoneTakenError = () => new AppError("این شماره قبلاً ثبت شده است", 409);
+
+// بین findByPhone و ذخیره فاصله هست و درخواست دیگری می‌تواند همان شماره
+// را در این فاصله بگیرد. آن وقت ایندکس یکتای phone خطای 11000 می‌دهد و
+// اینجا همان پیام بررسی اولیه جایش را می‌گیرد. phone تنها فیلد یکتای User
+// است؛ بقیه‌ی خطاها دست‌نخورده رد می‌شوند.
+const rethrowTakenPhone = (error) => {
+  throw isDuplicateKeyError(error) ? phoneTakenError() : error;
+};
 
 // شکل یکسان پاسخ ثبت‌نام و ورود، تا فرانت‌اند با یک ساختار کار کند
 const buildAuthResult = (user) => ({
@@ -32,18 +43,20 @@ const register = async (data) => {
   const existingUser = await userRepository.findByPhone(data.phone);
 
   if (existingUser) {
-    throw new AppError("این شماره قبلاً ثبت شده است", 409);
+    throw phoneTakenError();
   }
 
   const hashedPassword = await bcrypt.hash(data.password, SALT_ROUNDS);
 
   // فقط فیلدهای مجاز به مدل داده می‌شوند تا کاربر نتواند
   // فیلدهایی مثل role را از طریق body تعیین کند (Mass Assignment)
-  const user = await userRepository.create({
-    name: data.name,
-    phone: data.phone,
-    password: hashedPassword,
-  });
+  const user = await userRepository
+    .create({
+      name: data.name,
+      phone: data.phone,
+      password: hashedPassword,
+    })
+    .catch(rethrowTakenPhone);
 
   return buildAuthResult(user);
 };
@@ -102,13 +115,15 @@ const updateProfile = async (userId, data) => {
   // اگر شماره متعلق به کاربر دیگری باشد نمی‌شود آن را گرفت؛ اگر متعلق
   // به خودِ همین کاربر باشد (یعنی شماره‌اش را عوض نکرده) مشکلی نیست
   if (existingUser && existingUser._id.toString() !== userId.toString()) {
-    throw new AppError("این شماره قبلاً ثبت شده است", 409);
+    throw phoneTakenError();
   }
 
-  return await userRepository.updateById(userId, {
-    name: data.name,
-    phone: data.phone,
-  });
+  return await userRepository
+    .updateById(userId, {
+      name: data.name,
+      phone: data.phone,
+    })
+    .catch(rethrowTakenPhone);
 };
 
 // فقط ادمین (روت پشت adminMiddleware است)، برای مدیریت کاربران

@@ -13,6 +13,7 @@ const PHONE = "09120000001";
 const OTHER_PHONE = "09120000002";
 const PASSWORD = "secret123";
 const MAX_FAILURES = 10;
+const PHONE_TAKEN = "این شماره قبلاً ثبت شده است";
 
 const signUp = (body = {}) =>
   request(app)
@@ -99,6 +100,23 @@ describe("POST /api/auth/register", () => {
 
     expect(statuses).toEqual([201, 409, 409, 409, 409]);
     expect(await User.countDocuments()).toBe(1);
+
+    const messages = responses
+      .filter((response) => response.status === 409)
+      .map((response) => response.body.message);
+
+    expect(new Set(messages)).toEqual(new Set([PHONE_TAKEN]));
+  });
+
+  it("reports any other database failure as 500, not as a taken phone", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(userRepository, "create").mockRejectedValueOnce(
+      new Error("connection lost"),
+    );
+
+    const response = await signUp();
+
+    expect(response.status).toBe(500);
   });
 
   it.each([
@@ -291,6 +309,23 @@ describe("/api/auth/profile", () => {
     });
 
     expect(response.status).toBe(409);
+    expect(response.body.message).toBe(PHONE_TAKEN);
+    expect((await User.findById(customer.id)).phone).toBe(PHONE);
+  });
+
+  it("gives the same answer when the phone is taken after the check", async () => {
+    await register("Other", OTHER_PHONE);
+
+    // انگار کاربر دیگر درست بین بررسی شماره و ذخیره‌ی آن ثبت‌نام کرده است
+    vi.spyOn(userRepository, "findByPhone").mockResolvedValueOnce(null);
+
+    const response = await updateProfile(customer, {
+      name: "Customer",
+      phone: OTHER_PHONE,
+    });
+
+    expect(response.status).toBe(409);
+    expect(response.body.message).toBe(PHONE_TAKEN);
     expect((await User.findById(customer.id)).phone).toBe(PHONE);
   });
 
