@@ -237,6 +237,116 @@ describe("DELETE /api/addresses/:id", () => {
   });
 });
 
+// در هر تست یک درخواست رقیب درست وسط درخواست اصلی اجرا می‌شود. به‌جای
+// تکیه بر شانس، جای دقیق رقیب با یک spy مشخص شده تا نتیجه همیشه یکی باشد.
+describe("a rival request in the middle never leaves the user without a default", () => {
+  let home;
+  let work;
+
+  const before = (method, rival) => {
+    const original = addressRepository[method];
+
+    vi.spyOn(addressRepository, method).mockImplementationOnce(async (...args) => {
+      await rival();
+
+      return original(...args);
+    });
+  };
+
+  const after = (method, rival) => {
+    const original = addressRepository[method];
+
+    vi.spyOn(addressRepository, method).mockImplementationOnce(async (...args) => {
+      const result = await original(...args);
+      await rival();
+
+      return result;
+    });
+  };
+
+  beforeEach(async () => {
+    home = await seed(1, { isDefault: true });
+    work = await seed(2);
+  });
+
+  it("promoting an address that is deleted meanwhile", async () => {
+    after("clearDefault", () => remove(work.id));
+
+    const response = await edit(work.id, { isDefault: true });
+
+    expect(response.status).toBe(404);
+    expect(await defaultsOf()).toEqual([home.id]);
+  });
+
+  it("deleting an address that becomes the default meanwhile", async () => {
+    before("remove", () => edit(work.id, { isDefault: true }));
+
+    const response = await remove(work.id);
+
+    expect(response.status).toBe(200);
+    expect(await defaultsOf()).toEqual([home.id]);
+  });
+
+  it("deleting the default while its successor is deleted too", async () => {
+    const newest = await seed(3);
+    after("findByUser", () => remove(newest.id));
+
+    const response = await remove(home.id);
+
+    expect(response.status).toBe(200);
+    expect(await defaultsOf()).toEqual([work.id]);
+  });
+
+  it("adding an address while the only other one is deleted", async () => {
+    await remove(work.id);
+    after("countByUser", () => remove(home.id));
+
+    const response = await create();
+
+    expect(response.status).toBe(201);
+    expect(response.body.data.isDefault).toBe(true);
+    expect(await defaultsOf()).toEqual([response.body.data._id]);
+  });
+
+  it("editing an address that becomes the default meanwhile", async () => {
+    after("findByIdAndUser", () => edit(work.id, { isDefault: true }));
+
+    const response = await edit(work.id, { city: "Shiraz" });
+
+    expect(response.status).toBe(200);
+    expect(response.body.data).toMatchObject({ city: "Shiraz", isDefault: true });
+    expect(await defaultsOf()).toEqual([work.id]);
+  });
+
+  it("editing the default while another address takes over", async () => {
+    after("findByIdAndUser", () => edit(work.id, { isDefault: true }));
+
+    const response = await edit(home.id, { city: "Shiraz" });
+
+    expect(response.status).toBe(200);
+    expect(response.body.data).toMatchObject({ city: "Shiraz", isDefault: false });
+    expect(await defaultsOf()).toEqual([work.id]);
+  });
+});
+
+describe("an address that is deleted meanwhile", () => {
+  it("answers 404 to an edit instead of an empty 200", async () => {
+    const home = await seed(1, { isDefault: true });
+    const findByIdAndUser = addressRepository.findByIdAndUser;
+
+    vi.spyOn(addressRepository, "findByIdAndUser").mockImplementationOnce(
+      async (...args) => {
+        const address = await findByIdAndUser(...args);
+        await Address.deleteOne({ _id: home.id });
+
+        return address;
+      },
+    );
+
+    expect((await edit(home.id, { city: "Shiraz" })).status).toBe(404);
+  });
+});
+
 describe("GET /api/addresses", () => {
   it("lists only the user's own addresses, default first, then newest", async () => {
     const oldest = await seed(1, { isDefault: true });

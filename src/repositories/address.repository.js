@@ -25,8 +25,10 @@ const update = async (id, data) => {
   });
 };
 
-const remove = async (id) => {
-  return await Address.findByIdAndDelete(id);
+// مالکیت داخل همین کوئری بررسی می‌شود. سند حذف‌شده را برمی‌گرداند، یا
+// null اگر چنین آدرسی نبود یا مال کاربر دیگری بود.
+const remove = async (id, userId) => {
+  return await Address.findOneAndDelete({ _id: id, user: userId });
 };
 
 const clearDefault = async (userId) => {
