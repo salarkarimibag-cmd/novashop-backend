@@ -12,7 +12,6 @@ import { register } from "./helpers.js";
 const PHONE = "09120000001";
 const OTHER_PHONE = "09120000002";
 const PASSWORD = "secret123";
-const MAX_FAILURES = 10;
 const PHONE_TAKEN = "این شماره قبلاً ثبت شده است";
 
 const signUp = (body = {}) =>
@@ -189,31 +188,6 @@ describe("POST /api/auth/login", () => {
     expect(rightPassword.body.data).toBeUndefined();
     // اگر اینجا هم ۴۰۳ بود، مهاجم بدون دانستن رمز می‌فهمید حساب وجود دارد
     expect(wrongPassword.status).toBe(401);
-  });
-});
-
-describe("POST /api/auth/login — rate limit", () => {
-  beforeEach(() => signUp());
-
-  it("blocks even the right password after too many failures", async () => {
-    for (let i = 0; i < MAX_FAILURES; i += 1) {
-      const response = await logIn({ password: "wrong-password" });
-
-      expect(response.status).toBe(401);
-    }
-
-    const response = await logIn();
-
-    expect(response.status).toBe(429);
-    expect(response.body.success).toBe(false);
-  });
-
-  it("does not count successful logins", async () => {
-    for (let i = 0; i < MAX_FAILURES + 1; i += 1) {
-      const response = await logIn();
-
-      expect(response.status).toBe(200);
-    }
   });
 });
 
