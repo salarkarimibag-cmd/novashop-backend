@@ -229,9 +229,53 @@ const restoreItems = async (userId, items) => {
   );
 };
 
-// ذخیره تغییرات
-const save = async (cart) => {
-  return await cart.save();
+// آیتم‌هایی را که محصولشان حذف شده از سبد برمی‌دارد.
+//
+// فقط شناسه‌های داده‌شده حذف می‌شوند، نه «هر چه محصولش پیدا نشد»: محصولی
+// که همین حالا به سبد اضافه شده در این فهرست نیست و دست نمی‌خورد.
+//
+// null در فهرست، آیتم‌های بدون محصول و آیتم‌های null را هم برمی‌دارد.
+// $pull آیتم null را پیدا نمی‌کند، برای همین از $filter استفاده شده.
+// Mongoose مقدارهای pipeline را تبدیل نمی‌کند، پس productIds باید
+// ObjectId باشد نه رشته.
+const dropMissingProducts = async (userId, productIds) => {
+  return await Cart.updateOne(
+    { user: userId },
+    [
+      {
+        $set: {
+          items: {
+            $filter: {
+              input: "$items",
+              as: "item",
+              cond: {
+                $not: {
+                  $in: [
+                    { $ifNull: ["$$item.product", null] },
+                    [null, ...productIds],
+                  ],
+                },
+              },
+            },
+          },
+        },
+      },
+    ],
+    { updatePipeline: true },
+  );
+};
+
+// قیمت آیتم‌ها را به‌روز می‌کند. هر آیتم با شناسه‌ی محصولش پیدا می‌شود، نه
+// با شماره‌ی ردیف؛ اگر دیگر در سبد نباشد، چیزی نوشته نمی‌شود.
+const updatePrices = async (userId, prices) => {
+  return await Cart.bulkWrite(
+    prices.map(({ productId, price }) => ({
+      updateOne: {
+        filter: { user: userId, "items.product": productId },
+        update: { $set: { "items.$.price": price } },
+      },
+    })),
+  );
 };
 
 // خالی کردن سبد خرید
@@ -246,7 +290,8 @@ export default {
   buildEmpty,
   claimForOrder,
   restoreItems,
-  save,
+  dropMissingProducts,
+  updatePrices,
   clearCart,
   incrementItemQuantity,
   decrementItemQuantity,

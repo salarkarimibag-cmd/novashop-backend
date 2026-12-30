@@ -1,10 +1,11 @@
 import mongoose from "mongoose";
 import request from "supertest";
-import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import app from "../src/app.js";
 import Cart from "../src/models/cart.model.js";
 import Product from "../src/models/product.model.js";
+import cartRepository from "../src/repositories/cart.repository.js";
 import { register } from "./helpers.js";
 
 const CLICKS = 10;
@@ -57,6 +58,8 @@ const storedLines = async (user = customer) => {
 
 // ساختن همزمان سبد به ایندکس یکتای user تکیه دارد
 beforeAll(() => Cart.init());
+
+afterEach(() => vi.restoreAllMocks());
 
 beforeEach(async () => {
   customer = await register("Customer", "09120000001");
@@ -370,6 +373,150 @@ describe("a product that changes after it was added", () => {
       [phone.id, 2],
       [laptop.id, 1],
     ]);
+  });
+});
+
+// GET سبد را می‌خواند، می‌بیند تعمیر لازم است و می‌نویسد. در این تست‌ها یک
+// درخواست رقیب درست بین آن خواندن و نوشتن اجرا می‌شود.
+describe("a rival request while the cart is being repaired", () => {
+  let phone;
+  let laptop;
+
+  const getCartWhile = async (rival) => {
+    const findByUser = cartRepository.findByUser;
+
+    vi.spyOn(cartRepository, "findByUser").mockImplementationOnce(
+      async (...args) => {
+        const cart = await findByUser(...args);
+        await rival();
+
+        return cart;
+      },
+    );
+
+    const response = await getCart();
+
+    expect(response.status).toBe(200);
+
+    return response;
+  };
+
+  const changePrice = () =>
+    Product.updateOne({ _id: laptop.id }, { price: 60_000 });
+
+  const deletePhone = () => Product.deleteOne({ _id: phone.id });
+
+  beforeEach(async () => {
+    phone = await createProduct("phone", { price: 1_000 });
+    laptop = await createProduct("laptop", { price: 50_000 });
+    await add(phone, 2);
+    await add(laptop, 1);
+  });
+
+  it("leaves the cart empty after an order is placed", async () => {
+    const address = await request(app)
+      .post("/api/addresses")
+      .set("Authorization", customer.token)
+      .send({
+        fullName: "Test User",
+        phone: "09120000000",
+        province: "Tehran",
+        city: "Tehran",
+        street: "Test Street",
+        plaque: "1",
+        postalCode: "1234567890",
+      });
+
+    await changePrice();
+
+    await getCartWhile(async () => {
+      const order = await request(app)
+        .post("/api/orders")
+        .set("Authorization", customer.token)
+        .send({ addressId: address.body.data._id });
+
+      expect(order.status).toBe(201);
+    });
+
+    expect(await storedLines()).toEqual([]);
+    expect((await getCart()).status).toBe(200);
+  });
+
+  it("does not bring back a cleared cart", async () => {
+    await deletePhone();
+
+    await getCartWhile(() => send("delete", "/clear"));
+
+    expect(await storedLines()).toEqual([]);
+  });
+
+  // در دو تست بعدی رقیب خودِ نوشتن اتمیک است، نه کل درخواست: درخواست
+  // رقیب هم بعد از نوشتن، سبد را تعمیر می‌کند و باگ را می‌پوشاند
+  it("does not lose an increase", async () => {
+    await deletePhone();
+
+    await getCartWhile(() =>
+      cartRepository.incrementItemQuantity(customer.id, laptop.id, 1, 20),
+    );
+
+    expect(await storedLines()).toEqual([[laptop.id, 2]]);
+  });
+
+  it("does not lose a product added meanwhile", async () => {
+    const tablet = await createProduct("tablet");
+    await deletePhone();
+
+    await getCartWhile(() =>
+      cartRepository.pushItem(customer.id, tablet.id, 1, tablet.price),
+    );
+
+    expect(await storedLines()).toEqual([
+      [laptop.id, 1],
+      [tablet.id, 1],
+    ]);
+  });
+
+  it("puts a new price on the right line after another one is removed", async () => {
+    await changePrice();
+
+    await getCartWhile(() => remove(phone));
+
+    const cart = await Cart.findOne({ user: customer.id }).lean();
+
+    expect(cart.items).toMatchObject([{ quantity: 1, price: 60_000 }]);
+    expect(await storedLines()).toEqual([[laptop.id, 1]]);
+  });
+
+  it("answers both of two reads that repair the same cart", async () => {
+    await deletePhone();
+    await changePrice();
+
+    const response = await getCartWhile(() => getCart());
+
+    expect(linesOf(response)).toEqual([["laptop", 1]]);
+    expect(await storedLines()).toEqual([[laptop.id, 1]]);
+  });
+
+  // ردیف‌هایی که نسخه‌ی قبلی تعمیر در دیتابیس جا گذاشته است
+  it("repairs lines that were already broken", async () => {
+    await Cart.collection.updateOne(
+      { user: new mongoose.Types.ObjectId(customer.id) },
+      {
+        $set: {
+          items: [
+            null,
+            { price: 60_000 },
+            { product: laptop._id, quantity: 1, price: 50_000 },
+          ],
+        },
+      },
+    );
+
+    const response = await getCart();
+
+    expect(response.status).toBe(200);
+    expect(linesOf(response)).toEqual([["laptop", 1]]);
+    expect(await storedLines()).toEqual([[laptop.id, 1]]);
   });
 });
 

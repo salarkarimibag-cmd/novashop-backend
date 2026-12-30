@@ -7,13 +7,22 @@ import { effectivePrice } from "../utils/price.js";
 // populate برای محصول حذف‌شده مقدار null می‌گذارد، پس این آیتم‌ها با
 // هیچ productId ای قابل تطبیق نیستند و از مسیر حذف عادی هرگز از سبد
 // بیرون نمی‌روند.
-// خروجی می‌گوید آیا چیزی حذف شد یا نه، تا فقط در صورت نیاز بنویسیم.
+//
+// شناسه‌ی اصلی این آیتم‌ها را برمی‌گرداند تا همان‌ها در دیتابیس هم حذف
+// شوند. populated() شناسه‌های قبل از populate را به ترتیب آیتم‌ها دارد.
+// item?.product چون نسخه‌ی قبلی تعمیر گاهی آیتم null جا گذاشته است.
 const pruneMissingProducts = (cart) => {
-  const countBefore = cart.items.length;
+  const productIds = cart.populated("items.product") ?? [];
 
-  cart.items = cart.items.filter((item) => item.product);
+  const missingIds = productIds.filter(
+    (_, index) => !cart.items[index]?.product,
+  );
 
-  return cart.items.length !== countBefore;
+  if (missingIds.length > 0) {
+    cart.items = cart.items.filter((item) => item?.product);
+  }
+
+  return missingIds;
 };
 
 // قیمت هر آیتم را با قیمت فعلی محصول هماهنگ می‌کند.
@@ -23,8 +32,10 @@ const pruneMissingProducts = (cart) => {
 //
 // آیتم‌های یتیم قبل از این تابع پاک شده‌اند، پس item.product
 // همیشه یک محصول populate شده است.
+//
+// قیمت‌های عوض‌شده را برمی‌گرداند تا همان‌ها در دیتابیس هم نوشته شوند.
 const refreshPrices = (cart) => {
-  let changed = false;
+  const newPrices = [];
 
   for (const item of cart.items) {
     const currentPrice = effectivePrice(item.product);
@@ -32,24 +43,30 @@ const refreshPrices = (cart) => {
     if (item.price !== currentPrice) {
       item.price = currentPrice;
 
-      changed = true;
+      newPrices.push({ productId: item.product._id, price: currentPrice });
     }
   }
 
-  return changed;
+  return newPrices;
 };
 
 // تعمیر سبدِ خوانده‌شده: آیتم یتیم و قیمت بیات.
 // فقط وقتی در دیتابیس می‌نویسد که واقعاً چیزی عوض شده باشد.
+//
+// cart در حافظه تعمیر می‌شود تا در پاسخ برود، ولی عمداً save نمی‌شود:
+// save آیتم‌ها را با شماره‌ی ردیف یا یک‌جا می‌نویسد و اگر در این فاصله
+// سفارشی ثبت یا آیتمی عوض شده باشد، آن را خراب می‌کند. به‌جایش فقط همان
+// آیتم‌ها، با شناسه‌ی محصولشان، در دیتابیس عوض می‌شوند.
 const healCart = async (cart) => {
-  // هر دو تابع باید اجرا شوند، پس نتیجه‌شان جدا نگه داشته می‌شود.
-  // اگر مستقیم داخل if با || بنویسیم، وقتی اولی true باشد دومی
-  // اصلاً اجرا نمی‌شود (short-circuit) و قیمت‌ها تازه نمی‌شوند.
-  const pruned = pruneMissingProducts(cart);
-  const repriced = refreshPrices(cart);
+  const missingIds = pruneMissingProducts(cart);
+  const newPrices = refreshPrices(cart);
 
-  if (pruned || repriced) {
-    await cartRepository.save(cart);
+  if (missingIds.length > 0) {
+    await cartRepository.dropMissingProducts(cart.user, missingIds);
+  }
+
+  if (newPrices.length > 0) {
+    await cartRepository.updatePrices(cart.user, newPrices);
   }
 
   return cart;
