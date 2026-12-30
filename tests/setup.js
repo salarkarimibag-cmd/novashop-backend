@@ -13,10 +13,17 @@ import connectDB from "../src/config/db.js";
 
 const LOCAL_HOSTS = ["127.0.0.1", "localhost"];
 
+// روی سیستم شلوغ بالا آمدن MongoDB گاهی از ۱۰ ثانیه‌ی پیش‌فرض کتابخانه
+// بیشتر طول می‌کشد. باید کمتر از hookTimeout در vitest.config.js بماند،
+// وگرنه به‌جای خطای روشن کتابخانه، فقط «hook timed out» دیده می‌شود.
+const MONGO_LAUNCH_TIMEOUT_MS = 60_000;
+
 let mongo;
 
 beforeAll(async () => {
-  mongo = await MongoMemoryServer.create();
+  mongo = await MongoMemoryServer.create({
+    instance: { launchTimeout: MONGO_LAUNCH_TIMEOUT_MS },
+  });
 
   const uri = mongo.getUri();
 
