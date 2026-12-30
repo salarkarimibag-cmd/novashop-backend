@@ -38,6 +38,8 @@ Vitest + Supertest, files in `tests/**/*.test.js`. `tests/setup.js` (registered 
 
 Run tests through `npm test`, not `npx vitest`. The npm scripts go through `tests/runVitest.js`, which loads Vitest with an uppercase drive letter. Started from `c:\...` (as VS Code terminals often are), Vitest itself loads from `c:/` while test files import it from `C:/`; Node caches those as two modules, and every file fails with "Vitest failed to find the runner". Setting `root` in the config does not help: what matters is the path Vitest is loaded from. The launcher is not in `src/scripts/` and does not import `dotenv/config`, so tests never see the real `MONGODB_URI`. To run one file: `npm test -- tests/shipping.test.js`.
 
+`.github/workflows/test.yml` runs `npm ci` and `npm test` on Linux for every pull request and every push to `main`. It needs no secrets, and none should be added: the tests must never be able to reach Atlas. A failing run shows on the pull request, but does not block merging unless branch protection requires the `test` check, and Vercel deploys `main` without waiting for it.
+
 When fixing a bug, add a test that fails with the bug and passes with the fix, and check that it really fails by putting the bug back temporarily. A test that passes either way protects nothing. Morgan's request log appears in the test output; it writes straight to stdout, so Vitest's `silent` option cannot hide it.
 
 Requires a running MongoDB and a `.env` file (see `.env.example`): `PORT`, `MONGODB_URI`, `JWT_SECRET`, `JWT_EXPIRES_IN`, `CORS_ORIGIN` (comma-separated; empty means allow any origin, dev only), `TRUST_PROXY` (count of proxy hops; empty/0 means the app is directly exposed).
