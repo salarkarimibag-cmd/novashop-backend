@@ -16,6 +16,59 @@ const isDuplicateDefault = (error) => isDuplicateKeyError(error);
 // رقابت‌های چندطرفه کافی نیست.
 const PROMOTION_ATTEMPTS = 3;
 
+const notFoundError = () => new AppError("آدرس مورد نظر یافت نشد.", 404);
+
+// ایندکس یکتا فقط «حداکثر یک پیش‌فرض» را تضمین می‌کند؛ «حداقل یکی» با
+// این تابع است. هر کاری که ممکن است کاربر را بدون پیش‌فرض بگذارد باید
+// بعد از نوشتنش آن را صدا بزند، تا وضعیت از دیتابیس خوانده شود نه از
+// چیزی که قبل از نوشتن دیده بودیم. آدرسی را که پیش‌فرض کرد برمی‌گرداند،
+// یا null اگر لازم نبود.
+const ensureDefault = async (userId) => {
+  // پیش‌فرض اول می‌آید و بعد از آن جدیدترین‌ها
+  const addresses = await addressRepository.findByUser(userId);
+
+  if (addresses[0]?.isDefault) {
+    return null;
+  }
+
+  for (const address of addresses) {
+    try {
+      const promoted = await addressRepository.update(address._id, {
+        isDefault: true,
+      });
+
+      // null یعنی این آدرس همین حالا حذف شد؛ نوبت بعدی است
+      if (promoted) {
+        return promoted;
+      }
+    } catch (error) {
+      if (!isDuplicateDefault(error)) {
+        throw error;
+      }
+
+      // درخواست همزمان دیگری آدرسی را پیش‌فرض کرد، پس قرارداد برقرار است
+      return null;
+    }
+  }
+
+  return null;
+};
+
+// آدرس غیرپیش‌فرض می‌سازد. اگر آدرس پیش‌فرض کاربر در همین فاصله حذف شده
+// باشد، کسی جز این درخواست نیست که آدرس جدید را پیش‌فرض کند.
+const createNonDefault = async (userId, data) => {
+  const address = await addressRepository.create({
+    ...data,
+    user: userId,
+    isDefault: false,
+  });
+
+  const promoted = await ensureDefault(userId);
+
+  // پاسخ باید وضعیت نهایی را نشان دهد، نه وضعیت قبل از ارتقا را
+  return promoted?.id === address.id ? promoted : address;
+};
+
 const getAll = async (userId) => {
   return await addressRepository.findByUser(userId);
 };
@@ -24,7 +77,7 @@ const getById = async (id, userId) => {
   const address = await addressRepository.findByIdAndUser(id, userId);
 
   if (!address) {
-    throw new AppError("آدرس مورد نظر یافت نشد.", 404);
+    throw notFoundError();
   }
 
   return address;
@@ -33,34 +86,25 @@ const getById = async (id, userId) => {
 const create = async (userId, data) => {
   const addressCount = await addressRepository.countByUser(userId);
 
-  let isDefault = data.isDefault ?? false;
-
   // اولین آدرس کاربر همیشه پیش‌فرض می‌شود
-  if (addressCount === 0) {
-    isDefault = true;
+  if (addressCount > 0 && !data.isDefault) {
+    return await createNonDefault(userId, data);
   }
 
-  // اگر کاربر آدرس جدید را پیش‌فرض انتخاب کرده باشد
-  if (isDefault) {
-    await addressRepository.clearDefault(userId);
-  }
+  await addressRepository.clearDefault(userId);
 
   try {
     return await addressRepository.create({
       ...data,
       user: userId,
-      isDefault,
+      isDefault: true,
     });
   } catch (error) {
     // بین clearDefault و insert ما، درخواست همزمان دیگری پیش‌فرض شد.
     // آدرس باید ساخته شود — فقط بدون پیش‌فرض بودن. اینجا خطا دادن به
     // کاربر بی‌معنی است، چون ورودی‌اش هیچ ایرادی نداشت.
-    if (isDuplicateDefault(error) && isDefault) {
-      return await addressRepository.create({
-        ...data,
-        user: userId,
-        isDefault: false,
-      });
+    if (isDuplicateDefault(error)) {
+      return await createNonDefault(userId, data);
     }
 
     throw error;
@@ -84,8 +128,13 @@ const promoteToDefault = async (id, userId, data) => {
       // معنی دارد: بین آن بررسی و همین نوشتن، آدرس توسط یک درخواست
       // همزمان حذف شده. بدون این چک، null بی‌سروصدا تا کنترلر بالا
       // می‌رفت و پاسخ 200 با data: null می‌داد به‌جای 404.
+      //
+      // clearDefault بالا پیش‌فرض قبلی را برداشته و جایگزینش هم حذف شده،
+      // پس قبل از 404 باید یک آدرس دیگر پیش‌فرض شود.
       if (!updated) {
-        throw new AppError("آدرس مورد نظر یافت نشد.", 404);
+        await ensureDefault(userId);
+
+        throw notFoundError();
       }
 
       return updated;
@@ -109,50 +158,40 @@ const update = async (id, userId, data) => {
   const address = await addressRepository.findByIdAndUser(id, userId);
 
   if (!address) {
-    throw new AppError("آدرس مورد نظر یافت نشد.", 404);
+    throw notFoundError();
   }
 
   // پیش‌فرض بودن با ویرایش از بین نمی‌رود. تنها راه عوض شدنِ آدرس
   // پیش‌فرض، پیش‌فرض کردن یک آدرس دیگر است؛ وگرنه کاربر می‌تواند
   // با یک ویرایش ساده به حالتی برسد که هیچ آدرس پیش‌فرضی ندارد.
-  const isDefault = data.isDefault === true || address.isDefault;
+  const { isDefault, ...fields } = data;
 
-  // اگر از قبل پیش‌فرض است، ارتقا لازم نیست: خودش تنها دارنده ایندکس
-  // است و clearDefault فقط دو نوشتن بی‌فایده اضافه می‌کرد.
-  if (!isDefault || address.isDefault) {
-    return await addressRepository.update(id, { ...data, isDefault });
+  if (isDefault === true && !address.isDefault) {
+    return await promoteToDefault(id, userId, fields);
   }
 
-  return await promoteToDefault(id, userId, data);
+  // isDefault عمداً نوشته نمی‌شود، حتی با مقدار فعلی‌اش: address چند لحظه
+  // قبل خوانده شده و نوشتن دوباره‌اش پیش‌فرض شدن همزمان را خنثی می‌کرد.
+  const updated = await addressRepository.update(id, fields);
+
+  if (!updated) {
+    throw notFoundError();
+  }
+
+  return updated;
 };
 
 const remove = async (id, userId) => {
-  const address = await addressRepository.findByIdAndUser(id, userId);
+  // سند حذف‌شده از خودِ عملیات حذف می‌آید، پس isDefault آن مقدار لحظه‌ی
+  // حذف است، نه مقداری که یک کوئری قبل‌تر خوانده باشیم
+  const address = await addressRepository.remove(id, userId);
 
   if (!address) {
-    throw new AppError("آدرس مورد نظر یافت نشد.", 404);
+    throw notFoundError();
   }
 
-  await addressRepository.remove(id);
-
-  // اگر آدرس حذف‌شده پیش‌فرض بود،
-  // اولین آدرس باقی‌مانده را پیش‌فرض کن.
   if (address.isDefault) {
-    const addresses = await addressRepository.findByUser(userId);
-
-    if (addresses.length > 0) {
-      try {
-        await addressRepository.update(addresses[0]._id, {
-          isDefault: true,
-        });
-      } catch (error) {
-        // اگر همزمان آدرس دیگری پیش‌فرض شده باشد، قرارداد از قبل
-        // برقرار است و جانشین لازم نیست
-        if (!isDuplicateDefault(error)) {
-          throw error;
-        }
-      }
-    }
+    await ensureDefault(userId);
   }
 
   return address;
