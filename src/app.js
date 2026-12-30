@@ -83,7 +83,15 @@ app.get("/", (req, res) => {
 // دیتابیس هم برقرار است». readyState === 1 یعنی connected؛ بدون این
 // بررسی، یک پلتفرم PaaS که فقط "/" را پروب می‌کند، حتی وقتی MongoDB
 // قطع است هم اپ را healthy می‌بیند.
-app.get("/health", (req, res) => {
+//
+// اول connectDB: روی Vercel شاید این اولین درخواست پروسه باشد و هنوز کسی
+// وصل نشده باشد؛ بدون آن، دیتابیس سالم «قطع» گزارش می‌شد. readyState هم
+// لازم است، چون connectDB بعد از اولین اتصال همان Promise موفق را
+// برمی‌گرداند، حتی اگر اتصال بعداً قطع شده باشد.
+app.get("/health", async (req, res) => {
+  // خطای اتصال را خود connectDB لاگ می‌کند؛ readyState نتیجه را می‌گوید
+  await connectDB().catch(() => {});
+
   const dbConnected = mongoose.connection.readyState === 1;
 
   res.status(dbConnected ? 200 : 503).json({
