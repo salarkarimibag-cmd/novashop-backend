@@ -1,0 +1,48 @@
+# هر PR و هر تغییر main را با npm test روی یک ماشین لینوکسی تمیز می‌سنجد.
+# هیچ secret ای لازم نیست: تست‌ها MongoDB خودشان را در حافظه می‌سازند و
+# هرگز به Atlas وصل نمی‌شوند.
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# تست فقط کد را می‌خواند؛ توکن این اجرا نباید بتواند چیزی در مخزن بنویسد
+permissions:
+  contents: read
+
+# با push جدید روی همان PR، اجرای قبلی دیگر ارزشی ندارد و لغو می‌شود.
+# اجراهای main لغو نمی‌شوند تا هر کامیت آن نتیجه‌ی خودش را داشته باشد.
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+
+    env:
+      MONGOMS_DOWNLOAD_DIR: ${{ github.workspace }}/.mongodb-binaries
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      # نسخه‌ی MongoDB را mongodb-memory-server تعیین می‌کند، پس کلید کش به
+      # package-lock وابسته است تا با ارتقای آن، باینری تازه دانلود شود
+      - uses: actions/cache@v6
+        with:
+          path: ${{ env.MONGOMS_DOWNLOAD_DIR }}
+          key: mongodb-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
+      # برخلاف npm install، دقیقاً نسخه‌های package-lock.json را نصب می‌کند
+      # و اگر با package.json هماهنگ نباشد خطا می‌دهد
+      - run: npm ci
+
+      - run: npm test
