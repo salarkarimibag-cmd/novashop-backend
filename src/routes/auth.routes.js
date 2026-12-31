@@ -9,6 +9,7 @@ import {
   registerSchema,
   loginSchema,
   updateProfileSchema,
+  changePasswordSchema,
   userIdParamSchema,
   updateUserStatusSchema,
   updateUserRoleSchema,
@@ -37,6 +38,16 @@ router.put(
   authMiddleware,
   validate(updateProfileSchema),
   authController.updateProfile,
+);
+
+// authLimiter بعد از authMiddleware است تا فقط حدس رمز شمرده شود، نه
+// درخواستی که توکنش منقضی شده
+router.put(
+  "/password",
+  authMiddleware,
+  authLimiter,
+  validate(changePasswordSchema),
+  authController.changePassword,
 );
 
 // فقط ادمین — همان الگوی per-route که product.routes.js برای

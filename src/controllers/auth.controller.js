@@ -47,6 +47,20 @@ const updateProfile = asyncHandler(async (req, res) => {
   });
 });
 
+// PUT /api/auth/password
+const changePassword = asyncHandler(async (req, res) => {
+  const result = await authService.changePassword(
+    req.authenticatedUser._id,
+    req.body,
+  );
+
+  res.status(200).json({
+    success: true,
+    message: "رمز عبور تغییر کرد",
+    data: result,
+  });
+});
+
 // GET /api/auth/users
 const getUsers = asyncHandler(async (req, res) => {
   const { users, total, page, pages } = await authService.getUsers(req.query);
@@ -111,6 +125,7 @@ export default {
   login,
   profile,
   updateProfile,
+  changePassword,
   getUsers,
   updateUserStatus,
   updateUserRole,

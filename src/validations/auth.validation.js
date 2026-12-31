@@ -7,6 +7,13 @@ import { objectId } from "./common.validation.js";
 // رمزش با فاصله شروع یا تمام می‌شود دیگر نمی‌تواند وارد شود. رمز عبور
 // باید دقیقاً همان چیزی بماند که کاربر تایپ کرده.
 
+// قانون رمز تازه، مشترک بین ثبت‌نام و تغییر رمز
+const newPassword = () =>
+  yup
+    .string()
+    .min(6, "رمز عبور باید حداقل ۶ کاراکتر باشد")
+    .required("رمز عبور الزامی است");
+
 export const registerSchema = yup.object({
   name: yup.string().trim().required("نام الزامی است"),
 
@@ -16,10 +23,7 @@ export const registerSchema = yup.object({
     .matches(/^09\d{9}$/, "شماره موبایل معتبر نیست")
     .required("شماره موبایل الزامی است"),
 
-  password: yup
-    .string()
-    .min(6, "رمز عبور باید حداقل ۶ کاراکتر باشد")
-    .required("رمز عبور الزامی است"),
+  password: newPassword(),
 });
 
 export const updateProfileSchema = yup.object({
@@ -30,6 +34,15 @@ export const updateProfileSchema = yup.object({
     .trim()
     .matches(/^09\d{9}$/, "شماره موبایل معتبر نیست")
     .required("شماره موبایل الزامی است"),
+});
+
+export const changePasswordSchema = yup.object({
+  currentPassword: yup.string().required("رمز عبور فعلی الزامی است"),
+
+  newPassword: newPassword().notOneOf(
+    [yup.ref("currentPassword")],
+    "رمز عبور جدید باید با رمز فعلی فرق داشته باشد",
+  ),
 });
 
 export const loginSchema = yup.object({

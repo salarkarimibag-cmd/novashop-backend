@@ -14,6 +14,13 @@ const findById = async (id) => {
   return await User.findById(id).select("-password");
 };
 
+// فقط هش رمز، برای بررسی رمز فعلی. null یعنی کاربر دیگر وجود ندارد
+const findPasswordHash = async (id) => {
+  const user = await User.findById(id).select("password").lean();
+
+  return user?.password ?? null;
+};
+
 const updateById = async (id, data) => {
   return await User.findByIdAndUpdate(id, data, {
     returnDocument: "after",
@@ -23,13 +30,21 @@ const updateById = async (id, data) => {
 
 // رمز و tokenVersion در یک کوئری عوض می‌شوند، تا هیچ‌وقت رمز تازه با
 // توکن‌های قدیمیِ هنوز معتبر کنار هم نماند.
-const replacePassword = async (id, hashedPassword) => {
-  return await User.findByIdAndUpdate(
-    id,
+const replaceMatchingPassword = async (filter, hashedPassword) => {
+  return await User.findOneAndUpdate(
+    filter,
     { $set: { password: hashedPassword }, $inc: { tokenVersion: 1 } },
     { returnDocument: "after", runValidators: true },
   ).select("-password");
 };
+
+const replacePassword = async (id, hashedPassword) =>
+  await replaceMatchingPassword({ _id: id }, hashedPassword);
+
+// فقط وقتی می‌نویسد که رمز هنوز همان رمزِ بررسی‌شده باشد. وگرنه کسی که رمز
+// قدیمی را دارد، می‌توانست رمز موقتی را که ادمین همان لحظه ساخته پاک کند.
+const changePassword = async (id, currentHash, hashedPassword) =>
+  await replaceMatchingPassword({ _id: id, password: currentHash }, hashedPassword);
 
 // بدون password، برای فهرست ادمین. هر دو کوئری همزمان اجرا می‌شوند،
 // نه پشت سر هم — همان الگوی productRepository.findManyWithCount
@@ -46,7 +61,9 @@ export default {
   create,
   findByPhone,
   findById,
+  findPasswordHash,
   updateById,
   replacePassword,
+  changePassword,
   findAllWithCount,
 };
