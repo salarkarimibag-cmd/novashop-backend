@@ -63,4 +63,13 @@ router.patch(
   authController.updateUserRole,
 );
 
+// POST، نه PATCH: هر بار صدا زدنش یک رمز تازه می‌سازد
+router.post(
+  "/users/:id/temporary-password",
+  authMiddleware,
+  adminMiddleware,
+  validate(userIdParamSchema, "params"),
+  authController.setTemporaryPassword,
+);
+
 export default router;

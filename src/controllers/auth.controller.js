@@ -91,6 +91,21 @@ const updateUserRole = asyncHandler(async (req, res) => {
   });
 });
 
+// POST /api/auth/users/:id/temporary-password
+const setTemporaryPassword = asyncHandler(async (req, res) => {
+  const { user, temporaryPassword } = await authService.setTemporaryPassword(
+    req.authenticatedUser._id,
+    req.params.id,
+  );
+
+  res.status(200).json({
+    success: true,
+    message: "رمز موقت ساخته شد",
+    user,
+    temporaryPassword,
+  });
+});
+
 export default {
   register,
   login,
@@ -99,4 +114,5 @@ export default {
   getUsers,
   updateUserStatus,
   updateUserRole,
+  setTemporaryPassword,
 };

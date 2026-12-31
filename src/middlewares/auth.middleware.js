@@ -26,7 +26,7 @@ const authMiddleware = async (req, res, next) => {
     // وضعیت کاربر از دیتابیس خوانده می‌شود، نه از محتوای توکن:
     // توکن یک عکس ثابت از لحظه ورود است و غیرفعال شدن یا تغییر نقش
     // کاربر را نشان نمی‌دهد.
-    const user = await authService.getAuthenticatedUser(payload.id);
+    const user = await authService.getAuthenticatedUser(payload);
 
     // شکل req.user عمداً همان قبلی است ({ id, role })، فقط مقادیرش
     // به‌جای توکن از دیتابیس می‌آید. پس req.user.id همچنان معتبر است.

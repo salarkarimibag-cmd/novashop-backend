@@ -1,8 +1,11 @@
+import bcrypt from "bcrypt";
+import jwt from "jsonwebtoken";
 import mongoose from "mongoose";
 import request from "supertest";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import app from "../src/app.js";
+import { authLimiter } from "../src/middlewares/rateLimit.middleware.js";
 import User from "../src/models/user.model.js";
 import { register } from "./helpers.js";
 
@@ -27,15 +30,30 @@ const setRole = (id, role, user = admin) =>
     .set("Authorization", user.token)
     .send({ role });
 
+const setTemporaryPassword = (id, user = admin) =>
+  request(app)
+    .post(`/api/auth/users/${id}/temporary-password`)
+    .set("Authorization", user.token);
+
+const logIn = (password) =>
+  request(app)
+    .post("/api/auth/login")
+    .send({ phone: "09120000002", password });
+
 const getCart = (user) =>
   request(app).get("/api/cart").set("Authorization", user.token);
 
 beforeEach(async () => {
+  // شمارنده در حافظه‌ی پروسه است و بین تست‌ها پاک نمی‌شود
+  authLimiter.resetKey("127.0.0.1");
+
   admin = await register("Admin", "09120000001");
   customer = await register("Customer", "09120000002");
 
   await User.findByIdAndUpdate(admin.id, { role: "admin" });
 });
+
+afterEach(() => vi.restoreAllMocks());
 
 describe("user management — access", () => {
   it("rejects requests without a token", async () => {
@@ -47,9 +65,12 @@ describe("user management — access", () => {
       request(app)
         .patch(`/api/auth/users/${customer.id}/role`)
         .send({ role: "admin" }),
+      request(app).post(`/api/auth/users/${customer.id}/temporary-password`),
     ]);
 
-    expect(responses.map((response) => response.status)).toEqual([401, 401, 401]);
+    expect(responses.map((response) => response.status)).toEqual([
+      401, 401, 401, 401,
+    ]);
   });
 
   it("rejects a customer, who cannot promote themselves either", async () => {
@@ -57,9 +78,12 @@ describe("user management — access", () => {
       listUsers(customer),
       setStatus(admin.id, false, customer),
       setRole(customer.id, "admin", customer),
+      setTemporaryPassword(admin.id, customer),
     ]);
 
-    expect(responses.map((response) => response.status)).toEqual([403, 403, 403]);
+    expect(responses.map((response) => response.status)).toEqual([
+      403, 403, 403, 403,
+    ]);
     expect((await User.findById(admin.id)).isActive).toBe(true);
     expect((await User.findById(customer.id)).role).toBe("user");
   });
@@ -148,10 +172,114 @@ describe("PATCH /api/auth/users/:id/role", () => {
   });
 });
 
+describe("POST /api/auth/users/:id/temporary-password", () => {
+  it("replaces the old password with the returned one", async () => {
+    const response = await setTemporaryPassword(customer.id);
+
+    expect(response.status).toBe(200);
+    expect(response.body.temporaryPassword).toMatch(/^[a-hjkmnp-z2-9]{10}$/);
+    expect(response.body.user._id).toBe(customer.id);
+    expect(response.body.user).not.toHaveProperty("password");
+    expect(response.body.user).not.toHaveProperty("tokenVersion");
+
+    expect((await logIn("secret123")).status).toBe(401);
+
+    const login = await logIn(response.body.temporaryPassword);
+
+    expect(login.status).toBe(200);
+    expect(
+      (await getCart({ token: `Bearer ${login.body.data.token}` })).status,
+    ).toBe(200);
+  });
+
+  it("stores only a hash of the temporary password", async () => {
+    const { body } = await setTemporaryPassword(customer.id);
+    const user = await User.findById(customer.id);
+
+    expect(await bcrypt.compare(body.temporaryPassword, user.password)).toBe(true);
+    expect(JSON.stringify(user.toObject())).not.toContain(body.temporaryPassword);
+  });
+
+  it("makes a different password every time, and only the last one works", async () => {
+    const first = await setTemporaryPassword(customer.id);
+    const second = await setTemporaryPassword(customer.id);
+
+    expect(second.body.temporaryPassword).not.toBe(first.body.temporaryPassword);
+    expect((await logIn(first.body.temporaryPassword)).status).toBe(401);
+    expect((await logIn(second.body.temporaryPassword)).status).toBe(200);
+  });
+
+  it("ends the user's sessions, and nobody else's", async () => {
+    expect((await getCart(customer)).status).toBe(200);
+
+    await setTemporaryPassword(customer.id);
+
+    expect((await getCart(customer)).status).toBe(401);
+    expect((await getCart(admin)).status).toBe(200);
+  });
+
+  it("rejects a token from a login that was still checking the old password", async () => {
+    const realCompare = bcrypt.compare;
+
+    // رمز قدیمی درست است، ولی پیش از صدور توکن، ادمین رمز را عوض می‌کند
+    vi.spyOn(bcrypt, "compare").mockImplementationOnce(async (...args) => {
+      const isMatch = await realCompare(...args);
+
+      await setTemporaryPassword(customer.id);
+
+      return isMatch;
+    });
+
+    const login = await logIn("secret123");
+
+    expect(login.status).toBe(200);
+    expect(
+      (await getCart({ token: `Bearer ${login.body.data.token}` })).status,
+    ).toBe(401);
+  });
+
+  it("keeps accounts and tokens from before tokenVersion working until a reset", async () => {
+    await User.collection.updateOne(
+      { phone: "09120000002" },
+      { $unset: { tokenVersion: "" } },
+    );
+
+    const oldToken = jwt.sign(
+      { id: customer.id, role: "user" },
+      process.env.JWT_SECRET,
+    );
+    const oldSession = { token: `Bearer ${oldToken}` };
+
+    expect((await getCart(oldSession)).status).toBe(200);
+
+    await setTemporaryPassword(customer.id);
+
+    expect((await getCart(oldSession)).status).toBe(401);
+  });
+
+  it("does not reactivate a deactivated user", async () => {
+    await setStatus(customer.id, false);
+
+    const { body } = await setTemporaryPassword(customer.id);
+
+    expect((await logIn(body.temporaryPassword)).status).toBe(403);
+  });
+
+  it("does not let an admin use it on their own account", async () => {
+    const before = await User.findById(admin.id);
+    const response = await setTemporaryPassword(admin.id);
+
+    expect(response.status).toBe(400);
+    expect((await User.findById(admin.id)).password).toBe(before.password);
+    expect((await listUsers()).status).toBe(200);
+  });
+});
+
 describe.each([
-  ["status", (id) => setStatus(id, false)],
-  ["role", (id) => setRole(id, "admin")],
-])("PATCH /api/auth/users/:id/%s — bad ids", (_, send) => {
+  ["PATCH", "status", (id) => setStatus(id, false)],
+  ["PATCH", "role", (id) => setRole(id, "admin")],
+  ["POST", "temporary-password", (id) => setTemporaryPassword(id)],
+])("%s /api/auth/users/:id/%s — bad ids", (_method, _path, send) => {
   it("answers 404 for a user that does not exist", async () => {
     const response = await send(new mongoose.Types.ObjectId());
 

@@ -92,9 +92,13 @@ Response shapes are still inconsistent: most modules return `{ success, message,
 
 ### Auth
 
-`src/services/jwt.service.js` signs a payload of `{ id, role }` only. `authMiddleware` verifies the Bearer token, then **re-reads the user from the database** via `getAuthenticatedUser()` and sets `req.user = { id, role }` from that row — same shape as the token payload, but current. So **the user id is `req.user.id`, never `req.user._id`**, and every controller reads `req.user.id`.
+`src/services/jwt.service.js` signs a payload of `{ id, role, tokenVersion }` only. `authMiddleware` verifies the Bearer token, then **re-reads the user from the database** via `getAuthenticatedUser()` and sets `req.user = { id, role }` from that row, so both are current. So **the user id is `req.user.id`, never `req.user._id`**, and every controller reads `req.user.id`.
 
 The per-request lookup is deliberate. A token is a fixed snapshot valid for 7 days, so a token-only check means deactivating a user (or demoting an admin) does nothing until it expires — `isActive` would be a field that looks like a kill switch but isn't one. The cost is one indexed `findById` per authenticated request; the alternative (short-lived access tokens plus a refresh endpoint) is the real fix if that ever becomes a bottleneck. `getAuthenticatedUser` throws 401 when the user row is gone and 403 when `isActive` is false.
+
+**Replacing a password ends every session.** Tokens do not depend on the password, so without a check an intruder would keep access for up to 7 days after a reset. `User.tokenVersion` is copied into each token, and `getAuthenticatedUser` answers 401 when the two differ. A counter rather than a timestamp, because a token's `iat` has only one-second precision; it also rejects a token from a login that checked the old password while the reset was running. Every password change must go through `userRepository.replacePassword`, which writes the hash and increments the counter in one query. Tokens issued before this field existed count as version 0, so deploying it logged nobody out. The model's `toJSON` removes the field from responses.
+
+`POST /api/auth/users/:id/temporary-password` lets an admin help a customer who forgot their password. The server generates it (`src/utils/temporaryPassword.js`), returns it once and stores only the hash; never log it. Nothing forces the user to replace it at the next login. Admins cannot use it on themselves, so a stolen admin token cannot change that admin's own password without knowing it.
 
 `login` checks `isActive` **after** verifying the password, not before — checking first would tell an attacker that a phone number has an account without knowing its password.
 
@@ -104,7 +108,7 @@ For the same reason `login` always runs `bcrypt.compare`, against `DUMMY_HASH` w
 
 Verifying the token and loading the user sit in **separate `try` blocks**: one `try` around both would report a database outage as "invalid token".
 
-Route-level protection: `/api/auth` and `/api/products` (read endpoints) are public; addresses, cart, orders, and checkout apply `router.use(authMiddleware)` (or per-route for checkout). Admin-only endpoints are product writes (`POST/PUT/DELETE /api/products`), user management (`/api/auth/users*`) and order management (`GET /api/orders/admin`, `PATCH /api/orders/:id/status`, `PATCH /api/orders/:id/admin-cancel`). Their role guard, `src/middlewares/admin.middleware.js`, checks `req.user.role === "admin"` and is applied per-route, after `authMiddleware`, the same way checkout applies auth per-route rather than with `router.use`. It re-reads `req.user` the same way `authMiddleware` does — a role change (e.g. an admin demoting another admin) takes effect on the demoted user's very next request, not after their token expires.
+Route-level protection: `/api/auth` and `/api/products` (read endpoints) are public; addresses, cart, orders, and checkout apply `router.use(authMiddleware)` (or per-route for checkout). Admin-only endpoints are product writes (`POST/PUT/DELETE /api/products`), user management (`/api/auth/users*`, temporary passwords included) and order management (`GET /api/orders/admin`, `PATCH /api/orders/:id/status`, `PATCH /api/orders/:id/admin-cancel`). Their role guard, `src/middlewares/admin.middleware.js`, checks `req.user.role === "admin"` and is applied per-route, after `authMiddleware`, the same way checkout applies auth per-route rather than with `router.use`. It re-reads `req.user` the same way `authMiddleware` does — a role change (e.g. an admin demoting another admin) takes effect on the demoted user's very next request, not after their token expires.
 
 ### Cart / order / checkout flow
 
