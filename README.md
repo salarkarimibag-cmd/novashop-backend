@@ -112,6 +112,7 @@ Authorization: Bearer <token>
 | GET | `/api/auth/users` | Admin | List users (`page`, `limit`) |
 | PATCH | `/api/auth/users/:id/status` | Admin | Activate or deactivate a user (`isActive`) |
 | PATCH | `/api/auth/users/:id/role` | Admin | Set a user's `role` to `user` or `admin` |
+| POST | `/api/auth/users/:id/temporary-password` | Admin | Give a user a new random password, returned once, and end their sessions |
 
 ### Products
 

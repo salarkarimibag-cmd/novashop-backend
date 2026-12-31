@@ -7,6 +7,7 @@ import userRepository from "../repositories/user.repository.js";
 import AppError from "../utils/AppError.js";
 import { isDuplicateKeyError } from "../utils/mongoErrors.js";
 import { toPositiveInt } from "../utils/query.js";
+import { generateTemporaryPassword } from "../utils/temporaryPassword.js";
 
 const SALT_ROUNDS = 10;
 
@@ -88,11 +89,17 @@ const login = async (phone, password) => {
 // موقع ورود isActive را چک کنیم، کاربری که همین حالا غیرفعال شده تا
 // یک هفته با توکن قدیمی‌اش دسترسی کامل دارد — یعنی «غیرفعال کردن
 // کاربر» عملاً کار نمی‌کند. پس وضعیت باید از دیتابیس خوانده شود.
-const getAuthenticatedUser = async (userId) => {
-  const user = await userRepository.findById(userId);
+const getAuthenticatedUser = async ({ id, tokenVersion }) => {
+  const user = await userRepository.findById(id);
 
   // توکن معتبر است ولی کاربرش دیگر وجود ندارد (حذف شده)
   if (!user) {
+    throw new AppError("توکن نامعتبر یا منقضی شده است", 401);
+  }
+
+  // رمز بعد از صدور این توکن عوض شده است. توکن‌هایی که پیش از اضافه شدن
+  // tokenVersion صادر شده‌اند این فیلد را ندارند و نسخه‌ی صفر حساب می‌شوند
+  if ((tokenVersion ?? 0) !== user.tokenVersion) {
     throw new AppError("توکن نامعتبر یا منقضی شده است", 401);
   }
 
@@ -177,6 +184,27 @@ const updateUserRole = async (adminId, userId, role) => {
   return user;
 };
 
+// برای کاربری که رمزش را فراموش کرده. رمز را سرور می‌سازد، نه ادمین، تا
+// رمز ساده یا تکراری انتخاب نشود. متن رمز فقط در همین پاسخ برمی‌گردد و در
+// دیتابیس فقط هش آن می‌ماند. ادمین برای حساب خودش از این راه استفاده
+// نمی‌کند: توکن دزدیده‌شده‌ی او نباید بدون رمز فعلی، رمز را عوض کند.
+const setTemporaryPassword = async (adminId, userId) => {
+  if (adminId.toString() === userId.toString()) {
+    throw new AppError("نمی‌توانید برای حساب خودتان رمز موقت بسازید", 400);
+  }
+
+  const temporaryPassword = generateTemporaryPassword();
+  const hashedPassword = await bcrypt.hash(temporaryPassword, SALT_ROUNDS);
+
+  const user = await userRepository.replacePassword(userId, hashedPassword);
+
+  if (!user) {
+    throw new AppError("کاربر پیدا نشد", 404);
+  }
+
+  return { user, temporaryPassword };
+};
+
 export default {
   register,
   login,
@@ -186,4 +214,5 @@ export default {
   getUsers,
   updateUserStatus,
   updateUserRole,
+  setTemporaryPassword,
 };

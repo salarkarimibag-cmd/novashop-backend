@@ -21,6 +21,16 @@ const updateById = async (id, data) => {
   }).select("-password");
 };
 
+// رمز و tokenVersion در یک کوئری عوض می‌شوند، تا هیچ‌وقت رمز تازه با
+// توکن‌های قدیمیِ هنوز معتبر کنار هم نماند.
+const replacePassword = async (id, hashedPassword) => {
+  return await User.findByIdAndUpdate(
+    id,
+    { $set: { password: hashedPassword }, $inc: { tokenVersion: 1 } },
+    { returnDocument: "after", runValidators: true },
+  ).select("-password");
+};
+
 // بدون password، برای فهرست ادمین. هر دو کوئری همزمان اجرا می‌شوند،
 // نه پشت سر هم — همان الگوی productRepository.findManyWithCount
 const findAllWithCount = async ({ skip, limit }) => {
@@ -37,5 +47,6 @@ export default {
   findByPhone,
   findById,
   updateById,
+  replacePassword,
   findAllWithCount,
 };
