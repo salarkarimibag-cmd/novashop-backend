@@ -3,8 +3,9 @@ import request from "supertest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import app from "../src/app.js";
-import { authLimiter } from "../src/middlewares/rateLimit.middleware.js";
+import RateLimit from "../src/models/rateLimit.model.js";
 import User from "../src/models/user.model.js";
+import rateLimitRepository from "../src/repositories/rateLimit.repository.js";
 
 const PHONE = "09120000001";
 const PASSWORD = "secret123";
@@ -43,8 +44,13 @@ const statusesOf = async (send, times) => {
 
 const repeated = (status, times) => Array(times).fill(status);
 
-// شمارنده در حافظه‌ی پروسه است، نه در دیتابیس، پس setup.js پاکش نمی‌کند
-beforeEach(() => authLimiter.resetKey("127.0.0.1"));
+// نسخه‌ی تازه‌ای از برنامه با حافظه‌ی جدا، مثل یک پروسه‌ی دیگر روی Vercel
+const startAnotherInstance = async () => {
+  mongoose.deleteModel(/.*/);
+  vi.resetModules();
+
+  return (await import("../src/app.js")).default;
+};
 
 afterEach(() => {
   vi.useRealTimers();
@@ -194,6 +200,69 @@ describe("PUT /api/auth/password — rate limit", () => {
   });
 });
 
+describe("the shared counter", () => {
+  it("is the same for every instance of the app", async () => {
+    const otherInstance = await startAnotherInstance();
+
+    await statusesOf(() => failedLogIn(), MAX_FAILURES / 2);
+    await statusesOf(() => failedLogIn(otherInstance), MAX_FAILURES / 2);
+
+    expect((await failedLogIn()).status).toBe(429);
+    expect((await failedLogIn(otherInstance)).status).toBe(429);
+  });
+
+  it("gives a successful attempt back before the response is sent", async () => {
+    await signUp();
+
+    const realDecrement = rateLimitRepository.decrement;
+
+    vi.spyOn(rateLimitRepository, "decrement").mockImplementation(
+      async (key) => {
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        await realDecrement(key);
+      },
+    );
+
+    expect((await logIn()).status).toBe(200);
+    expect((await RateLimit.findOne()).hits).toBe(0);
+  });
+
+  it("does not fail a login because the attempt could not be given back", async () => {
+    await signUp();
+
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(rateLimitRepository, "decrement").mockRejectedValue(
+      new Error("database is down"),
+    );
+
+    const response = await logIn();
+
+    expect(response.status).toBe(200);
+    expect(response.body.data.token).toEqual(expect.any(String));
+  });
+
+  it("does not let attempts through when it cannot count them", async () => {
+    await signUp();
+
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(rateLimitRepository, "increment").mockRejectedValue(
+      new Error("database is down"),
+    );
+
+    expect((await logIn()).status).toBe(500);
+  });
+
+  it("is deleted by MongoDB after it expires", async () => {
+    await RateLimit.init();
+
+    const indexes = await RateLimit.collection.indexes();
+
+    expect(indexes).toContainEqual(
+      expect.objectContaining({ key: { expiresAt: 1 }, expireAfterSeconds: 0 }),
+    );
+  });
+});
+
 describe("X-Forwarded-For", () => {
   // هر بار با یک IP تازه در هدر
   const failedLogInFrom = (server) => (i) =>
@@ -211,10 +280,8 @@ describe("X-Forwarded-For", () => {
   it("separates users behind a proxy when TRUST_PROXY is set", async () => {
     // app.js این متغیر را فقط موقع بارگذاری می‌خواند، پس app تازه لازم است
     vi.stubEnv("TRUST_PROXY", "1");
-    mongoose.deleteModel(/.*/);
-    vi.resetModules();
 
-    const { default: proxiedApp } = await import("../src/app.js");
+    const proxiedApp = await startAnotherInstance();
 
     await statusesOf(() => failedLogInFrom(proxiedApp)(0), MAX_FAILURES);
 

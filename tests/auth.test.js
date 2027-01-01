@@ -4,7 +4,6 @@ import request from "supertest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import app from "../src/app.js";
-import { authLimiter } from "../src/middlewares/rateLimit.middleware.js";
 import User from "../src/models/user.model.js";
 import userRepository from "../src/repositories/user.repository.js";
 import { register } from "./helpers.js";
@@ -43,11 +42,6 @@ const changePassword = (user, body = {}) =>
     .put("/api/auth/password")
     .set("Authorization", user.token)
     .send({ currentPassword: PASSWORD, newPassword: NEW_PASSWORD, ...body });
-
-// شمارنده‌ی authLimiter در حافظه‌ی پروسه است، نه در دیتابیس، پس setup.js
-// پاکش نمی‌کند. بدون این خط، خطاهای عمدی یک تست، تست‌های بعدی را ۴۲۹
-// می‌کرد.
-beforeEach(() => authLimiter.resetKey("127.0.0.1"));
 
 afterEach(() => vi.restoreAllMocks());
 

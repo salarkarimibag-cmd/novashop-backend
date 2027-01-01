@@ -5,7 +5,6 @@ import request from "supertest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import app from "../src/app.js";
-import { authLimiter } from "../src/middlewares/rateLimit.middleware.js";
 import User from "../src/models/user.model.js";
 import { register } from "./helpers.js";
 
@@ -44,9 +43,6 @@ const getCart = (user) =>
   request(app).get("/api/cart").set("Authorization", user.token);
 
 beforeEach(async () => {
-  // شمارنده در حافظه‌ی پروسه است و بین تست‌ها پاک نمی‌شود
-  authLimiter.resetKey("127.0.0.1");
-
   admin = await register("Admin", "09120000001");
   customer = await register("Customer", "09120000002");
 
