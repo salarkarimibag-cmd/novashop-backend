@@ -109,6 +109,7 @@ Authorization: Bearer <token>
 | POST | `/api/auth/login` | Public | Log in (`phone`, `password`) |
 | GET | `/api/auth/profile` | User | Get your profile |
 | PUT | `/api/auth/profile` | User | Change your `name` and `phone` |
+| PUT | `/api/auth/password` | User | Change your password (`currentPassword`, `newPassword`), end your other sessions and get a new token |
 | GET | `/api/auth/users` | Admin | List users (`page`, `limit`) |
 | PATCH | `/api/auth/users/:id/status` | Admin | Activate or deactivate a user (`isActive`) |
 | PATCH | `/api/auth/users/:id/role` | Admin | Set a user's `role` to `user` or `admin` |

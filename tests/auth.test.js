@@ -36,6 +36,14 @@ const updateProfile = (user, body) =>
     .set("Authorization", user.token)
     .send(body);
 
+const NEW_PASSWORD = "new-secret456";
+
+const changePassword = (user, body = {}) =>
+  request(app)
+    .put("/api/auth/password")
+    .set("Authorization", user.token)
+    .send({ currentPassword: PASSWORD, newPassword: NEW_PASSWORD, ...body });
+
 // شمارنده‌ی authLimiter در حافظه‌ی پروسه است، نه در دیتابیس، پس setup.js
 // پاکش نمی‌کند. بدون این خط، خطاهای عمدی یک تست، تست‌های بعدی را ۴۲۹
 // می‌کرد.
@@ -319,5 +327,89 @@ describe("/api/auth/profile", () => {
 
     expect(after.role).toBe("user");
     expect(after.password).toBe(before.password);
+  });
+});
+
+describe("PUT /api/auth/password", () => {
+  let customer;
+
+  beforeEach(async () => {
+    customer = await register("Customer", PHONE);
+  });
+
+  it("replaces the password", async () => {
+    const response = await changePassword(customer);
+
+    expect(response.status).toBe(200);
+    expect(response.body.data).toEqual({
+      token: expect.any(String),
+      user: { id: customer.id, name: "Customer", phone: PHONE, role: "user" },
+    });
+
+    expect((await logIn()).status).toBe(401);
+    expect((await logIn({ password: NEW_PASSWORD })).status).toBe(200);
+
+    const user = await User.findById(customer.id);
+
+    expect(await bcrypt.compare(NEW_PASSWORD, user.password)).toBe(true);
+  });
+
+  it("ends the old sessions but keeps this device logged in", async () => {
+    const response = await changePassword(customer);
+
+    expect((await getProfile(customer.token)).status).toBe(401);
+    expect(
+      (await getProfile(`Bearer ${response.body.data.token}`)).status,
+    ).toBe(200);
+  });
+
+  it("answers a wrong current password with 400 and changes nothing", async () => {
+    const response = await changePassword(customer, {
+      currentPassword: "wrong-password",
+    });
+
+    expect(response.status).toBe(400);
+    expect(response.body.message).toBe("رمز عبور فعلی اشتباه است");
+    expect((await getProfile(customer.token)).status).toBe(200);
+    expect((await logIn()).status).toBe(200);
+  });
+
+  it.each([
+    ["a missing current password", { currentPassword: undefined }],
+    ["a missing new password", { newPassword: undefined }],
+    ["a short new password", { newPassword: "12345" }],
+    ["the same password again", { newPassword: PASSWORD }],
+  ])("refuses %s", async (_, body) => {
+    const response = await changePassword(customer, body);
+
+    expect(response.status).toBe(400);
+    expect((await getProfile(customer.token)).status).toBe(200);
+  });
+
+  it("requires a token", async () => {
+    const response = await request(app)
+      .put("/api/auth/password")
+      .send({ currentPassword: PASSWORD, newPassword: NEW_PASSWORD });
+
+    expect(response.status).toBe(401);
+  });
+
+  it("does not overwrite a password that was replaced after the check", async () => {
+    const temporaryHash = await bcrypt.hash("temporary1", 4);
+    const realCompare = bcrypt.compare;
+
+    // رمز فعلی درست است، ولی پیش از ذخیره، ادمین رمز موقت می‌سازد
+    vi.spyOn(bcrypt, "compare").mockImplementationOnce(async (...args) => {
+      const isMatch = await realCompare(...args);
+
+      await userRepository.replacePassword(customer.id, temporaryHash);
+
+      return isMatch;
+    });
+
+    const response = await changePassword(customer);
+
+    expect(response.status).toBe(409);
+    expect((await User.findById(customer.id)).password).toBe(temporaryHash);
   });
 });

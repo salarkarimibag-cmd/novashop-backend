@@ -156,6 +156,44 @@ describe("what the limit covers", () => {
   });
 });
 
+describe("PUT /api/auth/password — rate limit", () => {
+  let token;
+
+  // بدنه‌ی خالی پیش از bcrypt رد می‌شود ولی مثل رمز غلط شمرده می‌شود
+  const changePassword = (body = {}, authorization = `Bearer ${token}`) =>
+    request(app)
+      .put("/api/auth/password")
+      .set("Authorization", authorization)
+      .send(body);
+
+  beforeEach(async () => {
+    token = (await signUp()).body.data.token;
+  });
+
+  it("blocks even the right current password after too many failures", async () => {
+    const failures = await statusesOf(() => changePassword(), MAX_FAILURES);
+
+    expect(failures).toEqual(repeated(400, MAX_FAILURES));
+
+    const response = await changePassword({
+      currentPassword: PASSWORD,
+      newPassword: "new-secret456",
+    });
+
+    expect(response.status).toBe(429);
+  });
+
+  it("does not count requests with a bad token", async () => {
+    const failures = await statusesOf(
+      () => changePassword({}, "Bearer bad"),
+      MAX_FAILURES,
+    );
+
+    expect(failures).toEqual(repeated(401, MAX_FAILURES));
+    expect((await logIn()).status).toBe(200);
+  });
+});
+
 describe("X-Forwarded-For", () => {
   // هر بار با یک IP تازه در هدر
   const failedLogInFrom = (server) => (i) =>

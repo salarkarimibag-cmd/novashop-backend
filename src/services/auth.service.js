@@ -29,7 +29,7 @@ const rethrowTakenPhone = (error) => {
   throw isDuplicateKeyError(error) ? phoneTakenError() : error;
 };
 
-// شکل یکسان پاسخ ثبت‌نام و ورود، تا فرانت‌اند با یک ساختار کار کند
+// شکل یکسان پاسخ ثبت‌نام، ورود و تغییر رمز، تا فرانت‌اند با یک ساختار کار کند
 const buildAuthResult = (user) => ({
   token: jwtService.generateAccessToken(user),
   user: {
@@ -133,6 +133,38 @@ const updateProfile = async (userId, data) => {
     .catch(rethrowTakenPhone);
 };
 
+// رمز فعلی لازم است تا کسی که فقط توکن یا گوشیِ بازِ کاربر را دارد نتواند
+// حساب را تصاحب کند.
+const changePassword = async (userId, { currentPassword, newPassword }) => {
+  const currentHash = await userRepository.findPasswordHash(userId);
+
+  // کاربر بعد از authMiddleware حذف شده است
+  if (!currentHash) {
+    throw new AppError("توکن نامعتبر یا منقضی شده است", 401);
+  }
+
+  // ۴۰۰، نه ۴۰۱: توکن معتبر است و فقط ورودی فرم اشتباه است. فرانت‌اند با
+  // ۴۰۱ نشست را پاک می‌کند و کاربر با یک اشتباه تایپی بیرون می‌افتاد.
+  if (!(await bcrypt.compare(currentPassword, currentHash))) {
+    throw new AppError("رمز عبور فعلی اشتباه است", 400);
+  }
+
+  const hashedPassword = await bcrypt.hash(newPassword, SALT_ROUNDS);
+
+  const user = await userRepository.changePassword(
+    userId,
+    currentHash,
+    hashedPassword,
+  );
+
+  if (!user) {
+    throw new AppError("رمز عبور هم‌زمان تغییر کرده است. دوباره وارد شوید", 409);
+  }
+
+  // توکن همین دستگاه هم باطل شده، پس توکن تازه برمی‌گردد
+  return buildAuthResult(user);
+};
+
 // فقط ادمین (روت پشت adminMiddleware است)، برای مدیریت کاربران
 const getUsers = async (query = {}) => {
   const page = toPositiveInt(query.page, 1);
@@ -211,6 +243,7 @@ export default {
   getAuthenticatedUser,
   getProfile,
   updateProfile,
+  changePassword,
   getUsers,
   updateUserStatus,
   updateUserRole,

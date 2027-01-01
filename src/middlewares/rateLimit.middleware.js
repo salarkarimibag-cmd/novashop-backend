@@ -18,7 +18,7 @@ export const apiLimiter = rateLimit({
   handler: rejectWith("تعداد درخواست‌های شما بیش از حد مجاز است."),
 });
 
-// محدودیت سخت‌گیرانه روی ورود و ثبت‌نام تا حمله Brute Force ممکن نباشد
+// محدودیت سخت‌گیرانه روی ورود، ثبت‌نام و تغییر رمز تا حمله Brute Force ممکن نباشد
 export const authLimiter = rateLimit({
   windowMs: WINDOW_MS,
   limit: 10,
