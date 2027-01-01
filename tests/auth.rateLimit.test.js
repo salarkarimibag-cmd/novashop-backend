@@ -94,6 +94,10 @@ describe("POST /api/auth/login — rate limit", () => {
     // فقط Date؛ تایمرهای واقعی را درایور MongoDB و Supertest لازم دارند
     vi.useFakeTimers({ toFake: ["Date"] });
 
+    // پنجره با ثبت‌نامِ beforeEach شروع شده است. بدون این خط، روی سیستم کند
+    // start آن‌قدر عقب می‌افتاد که پنجره زودتر از انتظار تست تمام می‌شد
+    await RateLimit.deleteMany();
+
     const start = Date.now();
 
     await statusesOf(() => failedLogIn(), MAX_FAILURES);
